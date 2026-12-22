@@ -1,0 +1,118 @@
+# Builds every published Voltage Deck binary from source: firmware → app (embeds the firmware) → setup wizard,
+# then has SignPath sign the app and the setup (once the project is approved and SIGNPATH_API_TOKEN is set),
+# and attaches the files to a GitHub release. Run it by pushing a tag like v2.1.0.
+name: release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write  # create the GitHub release
+  actions: read    # SignPath reads the build's artifact
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version from the tag
+        id: v
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          [ "$GITHUB_REF_TYPE" = tag ] || v="$(grep -oP 'var AppVersion = "\K[^"]+' app/config.go)"
+          grep -q "var AppVersion = \"$v\"" app/config.go || { echo "app/config.go AppVersion isn't $v"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+      - name: Tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq gcc-arm-none-eabi libnewlib-arm-none-eabi cmake nsis python3-pil
+
+      - name: Pico SDK 2.3.1
+        run: |
+          git clone -q --depth 1 --branch 2.3.1 https://github.com/raspberrypi/pico-sdk "$RUNNER_TEMP/pico-sdk"
+          git -C "$RUNNER_TEMP/pico-sdk" submodule update --init --depth 1 lib/tinyusb
+
+      - name: Firmware host tests
+        run: gcc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ifirmware/src firmware/test/test_core.c firmware/src/vd_core.c -o /tmp/fwtest && /tmp/fwtest
+
+      - name: Firmware (Pico and Pico 2)
+        run: |
+          for b in pico pico2; do
+            cmake -S firmware -B "firmware/build-$b" -DPICO_SDK_PATH="$RUNNER_TEMP/pico-sdk" -DPICO_BOARD=$b -DCMAKE_BUILD_TYPE=Release
+            make -C "firmware/build-$b" -j4
+          done
+          cp firmware/build-pico/voltage_deck.uf2 app/fw/voltage-deck-rp2040.uf2
+          cp firmware/build-pico2/voltage_deck.uf2 app/fw/voltage-deck-rp2350.uf2
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24.x"
+
+      - name: App tests
+        working-directory: app
+        run: go vet . && GOOS=windows GOARCH=amd64 go vet . && go test -race -count=1 .
+
+      - name: App
+        working-directory: app
+        run: |
+          v="${{ steps.v.outputs.version }}"
+          sed -i "s/version=\"[0-9.]*\" processorArchitecture=\"amd64\"/version=\"$v.0\" processorArchitecture=\"amd64\"/" build/mkres.py
+          python3 build/mkres.py rsrc_windows_amd64.syso build/app.ico
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-H windowsgui -s -w -buildid=" -o "build/Voltage Deck.exe" .
+
+      - name: Setup wizard
+        run: |
+          v="${{ steps.v.outputs.version }}"
+          cd installer && makensis -V2 -DVERSION="$v" -DAPPEXE="../app/build/Voltage Deck.exe" setup.nsi
+          mkdir -p ../dist && cp "../app/build/Voltage Deck.exe" ../dist/ && mv "Voltage-Deck-Setup-$v.exe" ../dist/
+          cd ../dist && sha256sum * | tee SHA256SUMS-unsigned.txt
+
+      - name: Upload unsigned build
+        id: unsigned
+        uses: actions/upload-artifact@v4
+        with:
+          name: voltage-deck-unsigned
+          path: |
+            dist/Voltage Deck.exe
+            dist/Voltage-Deck-Setup-*.exe
+
+      - name: Is signing set up?
+        id: signing
+        env:
+          TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+        run: echo "ready=$([ -n "$TOKEN" ] && echo yes || echo no)" >> "$GITHUB_OUTPUT"
+
+      - name: Sign with SignPath (approve the request in SignPath)
+        if: steps.signing.outputs.ready == 'yes'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: voltage-deck
+          signing-policy-slug: release-signing
+          artifact-configuration-slug: release
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signed
+
+      - name: Release files
+        run: |
+          mkdir -p release
+          if [ -d signed ]; then cp signed/*.exe release/; else cp dist/*.exe release/; fi
+          cd release
+          v="${{ steps.v.outputs.version }}"
+          mv "Voltage Deck.exe" "Voltage-Deck-$v.exe"
+          sha256sum * | tee SHA256SUMS.txt
+          [ -d ../signed ] || echo "NOT SIGNED: SignPath isn't set up yet." | tee -a SHA256SUMS.txt
+
+      - name: GitHub release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="${{ steps.v.outputs.version }}"
+          notes="$(python3 -c "import json;print('\n'.join('- '+n for n in json.load(open('app/history.json'))[0]['notes']))")"
+          gh release create "$GITHUB_REF_NAME" release/* --title "Voltage Deck $v" --notes "$notes"

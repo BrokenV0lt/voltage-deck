@@ -1,0 +1,164 @@
+[
+ {
+  "version": "2.1.0",
+  "date": "2026-12-21",
+  "notes": [
+   "Step builder: multi-actions open in their own window as a list you read top to bottom. Add steps, add waits (0.1 s to 10 s), move and remove rows, and see how long the waits add up to",
+   "Sound board: pick a sound output (Settings → Streaming → Sounds, or per key), for example a virtual cable only your stream hears. WAV and MP3 play on any output",
+   "Sound board: \"Press again to stop\" per key, a new \"Stop all sounds\" action, and Page ··· → New sound board page turns up to 11 clips into keys at once",
+   "Share a profile: Profile ··· → Share this profile saves one .voltagedeck file, with its sound files if you like. Double-click a shared file (or More → Import profiles) to add it; you see every program, website and chat message its keys use before it's added",
+   "Shared files leave out your OBS password, Twitch sign-in and personal folder paths",
+   "New setup wizard (Voltage-Deck-Setup) for first installs, and the firmware can now be built with your own USB ID"
+  ]
+ },
+ {
+  "version": "2.0.2",
+  "date": "2026-12-21",
+  "notes": [
+   "Security: importing someone else's profiles now also warns about keys that post to your Twitch chat or run ads",
+   "Fix: while a file or color picker is open, deck presses and background updates wait until it closes instead of changing the window underneath it (a likely cause of the app closing while choosing a wallpaper)",
+   "Fix: the app could freeze for a few seconds while the Twitch sign-in renewed itself",
+   "Your custom app icon is put back on the shortcuts only after an install or update, so the desktop no longer redraws every time the app starts",
+   "Lighter on your PC: while no Voltage-firmware deck is plugged in, the app looks for one every 3 seconds instead of every second"
+  ]
+ },
+ {
+  "version": "2.0.1",
+  "date": "2026-12-21",
+  "notes": [
+   "Fix: a custom app icon (Settings → Appearance → App icon) went back to the yellow bolt on the taskbar, Start menu and desktop after an install or update. The app now puts your icon back every time it starts",
+   "A taskbar pin also gets your custom icon (Windows may need a moment, or a sign-out, to redraw it)"
+  ]
+ },
+ {
+  "version": "2.0.0",
+  "date": "2026-12-21",
+  "notes": [
+   "Voltage firmware — the app's own firmware for the deck (RP2040 and RP2350), built in. One click in Set up deck installs, updates, or switches a CircuitPython deck over; no drive needed",
+   "Hold and double-tap: give any key a second and third action (needs Voltage firmware)",
+   "The deck remembers page 1 of your active profile and works as plain keys even when the app isn't running",
+   "Live key lights: OBS keys show when you're live, recording, muted, or a scene or source is on",
+   "Twitch actions (beta): make a clip, add a stream marker, run an ad, send a chat message. Sign-in is stored encrypted",
+   "Copy diagnostics in Settings → System for help requests (no passwords or keys included)",
+   "Settings: the OBS tab is now Streaming, with OBS and Twitch sections",
+   "If the app ever closes unexpectedly, the reason is saved to crash.txt in the settings folder (included in Copy diagnostics)",
+   "Wallpaper tip: if the app closes while you choose a wallpaper, click the picture once, click Open, then Save. We're still tracking this one down"
+  ]
+ },
+ {
+  "version": "1.7.3",
+  "date": "2026-12-21",
+  "notes": [
+   "Security: a damaged or hostile profiles file could crash the app on Import. Imports are now checked and repaired first, and limited to 8 MB",
+   "Fix: Undo could put keys back on the wrong page after you deleted a profile or page",
+   "Fix: a settings file with no usable profiles reset all your settings; now only the profiles are rebuilt",
+   "Fix: importing past the 50-profile limit dropped profiles without saying so",
+   "Memory from a removed wallpaper is released"
+  ]
+ },
+ {
+  "version": "1.7.2",
+  "date": "2026-12-21",
+  "notes": [
+   "Custom wallpaper: Settings → Appearance → Wallpaper. Pick any JPEG, PNG or GIF; the app keeps its own copy",
+   "Fit (Fill, Fit, Center, Tile), Dim the picture, and see-through panels that softly blur the picture behind them",
+   "Match colors sets your main and highlight colors from the picture"
+  ]
+ },
+ {
+  "version": "1.7.1",
+  "date": "2026-12-21",
+  "notes": [
+   "Fix: the key editor showed only some of your saved custom colors. All of them show again, next to the 24 built-in colors"
+  ]
+ },
+ {
+  "version": "1.7.0",
+  "date": "2026-12-21",
+  "notes": [
+   "A calmer new look: the Voltage bolt on an app-icon tile, one accent color, soft panels with no outlines, bigger keys and more room",
+   "Light, Tinted dark and Tinted light modes. Tinted washes the whole app in a shade of your color way. Match Windows can switch light and dark for you",
+   "The app follows Windows' text size (Accessibility → Text size)",
+   "Icons on keys: pick from 28 in the key editor",
+   "Right-click a key to copy, paste, swap, copy it to another key, test or clear it. Or drag one key onto another to swap them",
+   "Undo takes back your last saved change, a swap, a paste or a clear (up to 30 steps)",
+   "Tray pop-up: click the tray icon to see the open page's keys and press one without opening the app. Right-click the icon for the menu",
+   "Profile, page and other buttons moved into ··· menus. Everything is still there"
+  ]
+ },
+ {
+  "version": "1.6.0",
+  "date": "2026-12-21",
+  "notes": [
+   "Tidier Settings: six tabs instead of nine. Appearance now covers colors and the app icon. System covers your deck, updates, backups, help and version history",
+   "New guided Set up deck screen: plug in, CircuitPython, firmware, done. It moves along by itself as the deck changes",
+   "One status bar at the top for the deck, OBS and updates. Click a part to jump to it",
+   "Automatic daily backups of your keys and profiles to Documents\\Voltage Deck\\Backups (newest 14 kept). Restore one from Settings → System → Backups",
+   "The app's own themed messages replace the old plain Windows pop-ups",
+   "Fix: Restore could accept any JSON file as a backup and wipe your setup. Backups are now checked properly and size-limited",
+   "Fix: confirming a pop-up that opened another window could close the new window straight away",
+   "Restoring a backup keeps this PC's OBS password and board choice"
+  ]
+ },
+ {
+  "version": "1.5.1",
+  "date": "2026-12-21",
+  "notes": [
+   "New System tab in Settings: deck and board details (name, chip, connector, CircuitPython, serial), app details and the full version history",
+   "The top bar just says \"Deck connected\" now; the board name lives in Settings → System",
+   "Board choice (\"This board is\") moved to the System tab"
+  ]
+ },
+ {
+  "version": "1.5.0",
+  "date": "2026-12-21",
+  "notes": [
+   "The deck no longer pops up as a drive when you plug it in or start your PC. It's a plain keyboard named \"Voltage Deck\" in Windows Settings, with the usual plug-in sound",
+   "To show the deck's drive (for updates), hold K1, the top-left key, while plugging it in",
+   "Existing decks: click \"Set up deck\" once to switch over. The deck restarts by itself and the drive disappears",
+   "The app finds the deck by its USB name, and remembers which board is inside while the drive is hidden",
+   "Security: text read from a board's files is length-limited and filtered before it's shown or saved"
+  ]
+ },
+ {
+  "version": "1.4.0",
+  "date": "2026-12-21",
+  "notes": [
+   "Recognizes the board inside your deck: Raspberry Pi Pico and Pico 2 (micro-USB), popular USB-C Pico boards, and the upcoming Voltage Pico",
+   "The top of the app shows which board is connected, e.g. \"Deck connected · Pico 2\"",
+   "Settings > Deck > Board shows the chip, USB connector and CircuitPython version. For a USB-C clone running the regular Pico software, pick it under \"This board is\" and the app remembers that board",
+   "Blank boards: plug one in holding BOOTSEL and the app offers to install CircuitPython for the right chip",
+   "Firmware works on boards without a plain status LED",
+   "Fix: a note in Settings > App icon was cut off"
+  ]
+ },
+ {
+  "version": "1.3.0",
+  "date": "2026-12-20",
+  "notes": [
+   "New icon: a clean two-tone lightning bolt with a soft glow",
+   "Settings > App icon: 9 presets, Match app colors, three shapes (rounded, circle, bolt only) and your own colors with a live preview",
+   "Your icon colors show on the desktop shortcut, Start menu, taskbar and tray",
+   "The bolt at the top of the app follows your theme colors"
+  ]
+ },
+ {
+  "version": "1.2.1",
+  "date": "2026-12-20",
+  "notes": [
+   "Installs like a normal app: a Voltage Deck shortcut on the desktop and Start menu, and an entry in Settings > Apps",
+   "Switch pages from the taskbar: right-click the taskbar icon, or click the tray icon by the clock",
+   "Settings > Shortcuts: set your own keys for next/previous page, page 1-8 and show/hide",
+   "Windows-style settings gear",
+   "Security: updates are checksum-verified from trusted addresses only, the OBS password is encrypted, website keys only open web links",
+   "Fixes: the first click in pop-ups could be ignored; recording shortcuts lost Ctrl/Alt/Shift"
+  ]
+ },
+ {
+  "version": "1.0 – 1.2.0",
+  "date": "2026-12",
+  "notes": [
+   "First releases: key editor with pages and profiles, OBS hotkeys, tray and jump list, themes and deck name, installer and auto-update"
+  ]
+ }
+]

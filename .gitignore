@@ -1,0 +1,6 @@
+app/fw/*.uf2
+app/*.syso
+app/build/*.exe
+firmware/build*/
+installer/*.exe
+dist/
