@@ -23,9 +23,11 @@ func VersionHistory() []HistoryEntry {
 }
 
 // HistoryText is the version history as plain text (Windows line endings for an edit box).
-func HistoryText() string {
+func HistoryText() string { return historyText(VersionHistory(), AppVersion) }
+
+func historyText(all []HistoryEntry, mine string) string {
 	var b strings.Builder
-	for i, e := range VersionHistory() {
+	for i, e := range all {
 		if i > 0 {
 			b.WriteString("\r\n")
 		}
@@ -33,7 +35,7 @@ func HistoryText() string {
 		if e.Date != "" {
 			b.WriteString("   (" + e.Date + ")")
 		}
-		if e.Version == AppVersion {
+		if e.Version == mine {
 			b.WriteString("   ← you have this")
 		}
 		b.WriteString("\r\n")
@@ -42,4 +44,29 @@ func HistoryText() string {
 		}
 	}
 	return b.String()
+}
+
+// ScreenHistory is what changed in each version of the Voltage Screen's own software, newest first.
+// The newest one must match the software packed in fw/voltage-screen.z (there's a test).
+var ScreenHistory = []HistoryEntry{
+	{"0.6", "2026-12-28", []string{"Hold and double-tap work on the touch screen"}},
+	{"0.5", "2026-12-28", []string{"Works over a USB cable too, no Bluetooth needed"}},
+	{"0.4", "2026-12-27", []string{"Fix: \"Connected\" flashed on the screen after a swipe", "Keys no longer light up when a swipe starts"}},
+	{"0.3", "2026-12-27", []string{"Every theme has its own background color"}},
+	{"0.2", "2026-12-27", []string{"Faster swiping, and swipes no longer press keys", "Power button menu, battery percentage, remembers your PC", "Colors from the app, and updates over Bluetooth"}},
+	{"0.1", "2026-12-27", []string{"First version"}},
+}
+
+// ScreenNews is what's new for a screen that has version have ("" = everything in the newest one).
+func ScreenNews(have string) string {
+	var out []string
+	for i, e := range ScreenHistory {
+		if have == "" && i > 0 || have != "" && i > 0 && CompareVersions(e.Version, have) <= 0 {
+			break
+		}
+		for _, n := range e.Notes {
+			out = append(out, "• "+n)
+		}
+	}
+	return strings.Join(out, "\r\n")
 }

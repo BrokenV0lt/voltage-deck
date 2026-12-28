@@ -98,6 +98,7 @@ type App struct {
 	mutex       uintptr
 	gearRect    RECT
 	updRect     RECT
+	scrRect     RECT // the screen's update badge
 	update      *UpdateInfo
 	justUpdated string
 }
@@ -816,7 +817,7 @@ func overClickable() bool {
 	if capAt(cp.X, cp.Y) >= 0 {
 		return true
 	}
-	for _, r := range []RECT{remap.view[0], remap.view[1], app.addTabRect, app.pillDeck, app.pillOBS, app.gearRect, app.updRect, app.hintRect} {
+	for _, r := range []RECT{remap.view[0], remap.view[1], app.addTabRect, app.pillDeck, app.pillOBS, app.gearRect, app.updRect, app.scrRect, app.hintRect} {
 		if inRect(r, cp.X, cp.Y) {
 			return true
 		}
@@ -868,6 +869,8 @@ func onClick(x, y int32, dbl bool) {
 		openSettings("")
 	case inRect(app.updRect, x, y):
 		showUpdatePopup()
+	case inRect(app.scrRect, x, y):
+		showScreenUpdatePopup()
 	case inRect(app.pillDeck, x, y):
 		if app.deckState == DeckReady {
 			openSettings("System")

@@ -138,7 +138,7 @@ func paintMain(hwnd uintptr) {
 		hot  bool
 	}
 	var segs []seg
-	app.updRect, app.pillOBS, app.pillDeck = RECT{}, RECT{}, RECT{}
+	app.updRect, app.scrRect, app.pillOBS, app.pillDeck = RECT{}, RECT{}, RECT{}, RECT{}
 	switch app.deckState {
 	case DeckMissing:
 		segs = append(segs, seg{"Deck not connected", cDim, &app.pillDeck, false})
@@ -158,6 +158,9 @@ func paintMain(hwnd uintptr) {
 	}
 	if app.update != nil {
 		segs = append(segs, seg{"Update " + app.update.Version, cAcc2, &app.updRect, true})
+	}
+	if t := screenBadge(); t != "" && (app.update == nil || !screenUpdateReady()) { // the app goes first: a new one may bring newer screen software
+		segs = append(segs, seg{t, cAcc2, &app.scrRect, true})
 	}
 	total := S(8)
 	for _, sg := range segs {

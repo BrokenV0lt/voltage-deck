@@ -1,5 +1,13 @@
 [
  {
+  "version": "2.5.2",
+  "date": "2026-12-28",
+  "notes": [
+   "Voltage Screen (beta): screen updates now work like app updates. You get a badge at the top when one is ready, what's new, progress, and a version history in Settings → Deck → Screen updates",
+   "Fix: the app didn't offer the screen its newest software (0.6, with hold and double-tap)"
+  ]
+ },
+ {
   "version": "2.5.1",
   "date": "2026-12-28",
   "notes": [

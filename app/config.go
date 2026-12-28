@@ -17,7 +17,7 @@ import (
 const AppName = "Voltage Deck"
 
 // AppVersion is bumped for every release; the update checker compares against it.
-var AppVersion = "2.5.1"
+var AppVersion = "2.5.2"
 
 // UpdateURL points at the release channel (a GitHub "releases/latest" API URL or a small JSON file:
 // {"version":"1.2.0","url":"https://.../Voltage Deck.exe","notes":"...","sha256":"..."}).
@@ -119,11 +119,13 @@ type Settings struct {
 	CheckUpdates   bool   `json:"checkUpdates"`
 	SkippedVersion string `json:"skippedVersion,omitempty"`
 	// NoAutoBackup turns off the daily automatic backup (on unless turned off).
-	NoAutoBackup bool `json:"noAutoBackup,omitempty"`
-	Screen       bool `json:"screen,omitempty"` // the wireless Voltage Screen (beta), off unless turned on
-	ScreenBright int  `json:"screenBright,omitempty"`
-	ScreenFlip   bool `json:"screenFlip,omitempty"`
-	ScreenAnyPC  bool `json:"screenAnyPC,omitempty"` // off: the screen goes back to the last PC by itself
+	NoAutoBackup bool   `json:"noAutoBackup,omitempty"`
+	Screen       bool   `json:"screen,omitempty"` // the wireless Voltage Screen (beta), off unless turned on
+	ScreenBright int    `json:"screenBright,omitempty"`
+	ScreenFlip   bool   `json:"screenFlip,omitempty"`
+	ScreenAnyPC  bool   `json:"screenAnyPC,omitempty"`  // off: the screen goes back to the last PC by itself
+	ScreenNoNews bool   `json:"screenNoNews,omitempty"` // don't say when the screen has an update
+	ScreenSkip   string `json:"screenSkip,omitempty"`   // screen software version the user skipped
 	// the screen's look: the app's colors unless ScreenOwn
 	ScreenOwn      bool     `json:"screenOwn,omitempty"`
 	ScreenBg       string   `json:"screenBg,omitempty"`

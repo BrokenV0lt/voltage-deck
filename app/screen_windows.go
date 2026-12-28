@@ -24,6 +24,7 @@ var screen struct {
 	note    string // shown while the screen restarts
 	wired   bool   // connected over the cable
 	quiet   int    // boards on a cable that don't answer: without the software, or with an old version
+	failed  string // why the last update or install didn't work
 	install int    // over USB: 0 = no, 1 = asked for, 2 = busy
 }
 
@@ -100,7 +101,7 @@ func screenStartUpdate() {
 		return
 	}
 	screen.mu.Lock()
-	screen.up, screen.pct = NewScreenUpload(screenFw, fwSize), 0
+	screen.up, screen.pct, screen.failed = NewScreenUpload(screenFw, fwSize), 0, ""
 	screen.mu.Unlock()
 	screenPoke()
 	screenUITick()
@@ -391,7 +392,7 @@ func screenInstallWanted() bool {
 func screenInstall() {
 	fail := func(t string) {
 		screen.mu.Lock()
-		screen.install = 0
+		screen.install, screen.failed = 0, t
 		screen.mu.Unlock()
 		app.toast(t, true)
 		app.later(screenUITick)
@@ -444,7 +445,7 @@ func upperFirst(s string) string {
 // screenStartInstall installs over USB.
 func screenStartInstall() {
 	screen.mu.Lock()
-	screen.install, screen.pct = 1, 0
+	screen.install, screen.pct, screen.failed = 1, 0, ""
 	screen.mu.Unlock()
 	screenPoke()
 	screenUITick()
@@ -482,15 +483,20 @@ func screenTalk(l *screenLink, cable *cableState, stop, poke chan struct{}, pres
 		tell := screen.pct != u.Percent() || !u.Active()
 		screen.pct = u.Percent()
 		screen.mu.Unlock()
-		if tell {
-			app.later(screenUITick)
-		}
+		defer func() {
+			if tell {
+				app.later(screenUITick)
+			}
+		}()
 		if u.Done {
 			screen.mu.Lock()
 			screen.note = "Updated. The screen is restarting…"
 			screen.mu.Unlock()
 			app.toast("The screen has the new software. It restarts by itself.", false)
 		} else if u.Err != "" {
+			screen.mu.Lock()
+			screen.failed = u.Err
+			screen.mu.Unlock()
 			app.toast(u.Err, true)
 		}
 	}
@@ -499,6 +505,7 @@ func screenTalk(l *screenLink, cable *cableState, stop, poke chan struct{}, pres
 			if u.begun {
 				screen.mu.Lock()
 				u.Err = "The connection was lost during the update. The screen still has its old software. Try again."
+				screen.failed = u.Err
 				screen.mu.Unlock()
 				app.toast(u.Err, true)
 			}
@@ -645,29 +652,6 @@ func screenTalk(l *screenLink, cable *cableState, stop, poke chan struct{}, pres
 
 // ---------- Settings → Deck → Screen (beta) and Screen colors ----------
 
-// screenUI is the open Screen settings page, refreshed while things happen.
-var screenUI struct {
-	pop     *Popup
-	box     uintptr
-	shows   string
-	rebuild func()
-	ask     bool // "Install over USB" was clicked once
-}
-
-func screenUITick() {
-	u := &screenUI
-	if u.pop == nil || app.popup != u.pop || u.box == 0 || call(pIsWindow, u.box) == 0 {
-		return
-	}
-	if st, have, _ := screenUpdateState(); st+have != u.shows {
-		u.rebuild()
-		return
-	}
-	if t := screenStatus(); app.cfg.Settings.Screen && t != getText(u.box) {
-		setText(u.box, t)
-	}
-}
-
 func settingsScreen(ed *Editor, ws *Settings, rebuild func()) {
 	ed.toggleAt("Use a Voltage Screen", ed.x, ed.y, 300, ws.Screen, func(on bool) { ws.Screen = on; rebuild() })
 	ed.y += 40
@@ -683,25 +667,23 @@ func settingsScreen(ed *Editor, ws *Settings, rebuild func()) {
 	}
 	box := ed.box(status, 34)
 	st, have, next := screenUpdateState()
-	screenUI.pop, screenUI.box, screenUI.shows, screenUI.rebuild = app.popup, box, st+have, rebuild
+	screenShow(box, rebuild, func() string {
+		if !app.cfg.Settings.Screen {
+			return status
+		}
+		return screenStatus()
+	})
 	switch st {
 	case "new":
-		ed.buttonAt("Update to "+next, ed.x, ed.y, 150, 34, "primary", screenStartUpdate)
-		ed.noteAt("It has version "+have+". Quick over USB, a few minutes over Bluetooth.", ed.x+164, ed.y+9, ed.w-164)
+		ed.buttonAt("Update to "+next, ed.x, ed.y, 150, 34, "primary", showScreenUpdatePopup)
+		ed.noteAt("It has version "+have+". See what's new first, then update.", ed.x+164, ed.y+9, ed.w-164)
 	case "same":
-		ed.buttonAt("Install again", ed.x, ed.y, 130, 34, "normal", screenStartUpdate)
-		ed.noteAt("Up to date (version "+have+").", ed.x+144, ed.y+9, ed.w-144)
+		ed.noteAt("Screen software "+have+", up to date. More under Screen updates.", ed.x, ed.y+2, ed.w)
 	case "usb":
 		ed.noteAt("This screen has very old software. Plug it in with a USB cable to update it.", ed.x, ed.y+2, ed.w)
 	case "cable":
-		if screenUI.ask {
-			ed.buttonAt("Yes, install", ed.x, ed.y, 120, 34, "primary", func() { screenUI.ask = false; screenStartInstall() })
-			ed.buttonAt("Not now", ed.x+128, ed.y, 90, 34, "ghost", func() { screenUI.ask = false; rebuild() })
-			ed.noteAt("This replaces whatever is on the board that's plugged in.", ed.x+232, ed.y+9, ed.w-232)
-		} else {
-			ed.buttonAt("Install "+next+" over USB", ed.x, ed.y, 180, 34, "primary", func() { screenUI.ask = true; rebuild() })
-			ed.noteAt("Takes about a minute. Your pairing and colors stay.", ed.x+194, ed.y+9, ed.w-194)
-		}
+		ed.buttonAt("Install "+next+" over USB", ed.x, ed.y, 180, 34, "primary", showScreenUpdatePopup)
+		ed.noteAt("Takes about a minute. Your pairing and colors stay.", ed.x+194, ed.y+9, ed.w-194)
 	case "busy":
 		ed.noteAt("The screen restarts by itself when it's done.", ed.x, ed.y+2, ed.w)
 	default:

@@ -1254,3 +1254,20 @@ func TestScreenKnowsHoldKeys(t *testing.T) {
 		t.Fatal("hold bits", m[4][60], m[1][60])
 	}
 }
+
+func TestScreenHistory(t *testing.T) {
+	ma, mi, _, err := screenFwInfo(screenFw)
+	if v := fmt.Sprintf("%d.%d", ma, mi); err != nil || ScreenHistory[0].Version != v {
+		t.Fatal("newest entry is", ScreenHistory[0].Version, "but the packed software is", v, err)
+	}
+	for i := 1; i < len(ScreenHistory); i++ {
+		if CompareVersions(ScreenHistory[i-1].Version, ScreenHistory[i].Version) <= 0 {
+			t.Fatal("order", i)
+		}
+	}
+	for have, n := range map[string]int{"0.5": 1, "0.4": 2, "0.6": 1, "": 1, "0.3": 4} {
+		if got := strings.Count(ScreenNews(have), "•"); got != n {
+			t.Fatal(have, got, n)
+		}
+	}
+}

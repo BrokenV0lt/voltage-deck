@@ -23,22 +23,23 @@ var settingsTabs = []string{"Appearance", "Deck", "Shortcuts", "General", "Strea
 var settingsSubs = map[string][]string{
 	"Appearance": {"Mode", "Colors", "Wallpaper", "App icon"},
 	"System":     {"Overview", "Updates", "Backups"},
-	"Deck":       {"Deck", "Screen (beta)", "Screen colors"},
+	"Deck":       {"Deck", "Screen (beta)", "Screen colors", "Screen updates"},
 	"Streaming":  {"OBS", "Twitch (beta)", "Sounds"},
 }
 
 // old tab names still opened from elsewhere (tray, update banner, older shortcuts)
 var settingsAliases = map[string][2]string{
-	"App icon":  {"Appearance", "App icon"},
-	"Colors":    {"Appearance", "Colors"},
-	"Mode":      {"Appearance", "Mode"},
-	"Wallpaper": {"Appearance", "Wallpaper"},
-	"Updates":   {"System", "Updates"},
-	"About":     {"System", "Overview"},
-	"Backups":   {"System", "Backups"},
-	"OBS":       {"Streaming", "OBS"},
-	"Twitch":    {"Streaming", "Twitch (beta)"},
-	"Sounds":    {"Streaming", "Sounds"},
+	"App icon":       {"Appearance", "App icon"},
+	"Colors":         {"Appearance", "Colors"},
+	"Mode":           {"Appearance", "Mode"},
+	"Wallpaper":      {"Appearance", "Wallpaper"},
+	"Updates":        {"System", "Updates"},
+	"Screen updates": {"Deck", "Screen updates"},
+	"About":          {"System", "Overview"},
+	"Backups":        {"System", "Backups"},
+	"OBS":            {"Streaming", "OBS"},
+	"Twitch":         {"Streaming", "Twitch (beta)"},
+	"Sounds":         {"Streaming", "Sounds"},
 }
 
 // openSettings shows the gear window. Everything is edited on a copy and only kept when you click Save;
@@ -74,6 +75,8 @@ func openSettings(tab string) {
 		}
 		if app.update != nil {
 			ed.buttonAt("Update ready", 14, 18+len(settingsTabs)*42+14, 168, 34, "toggle", func() { sub["System"] = "Updates"; setTab("System") })
+		} else if screenUpdateReady() {
+			ed.buttonAt("Screen update", 14, 18+len(settingsTabs)*42+14, 168, 34, "toggle", func() { sub["Deck"] = "Screen updates"; setTab("Deck") })
 		}
 		ed.x, ed.y, ed.w = 210, 22, W-210-26
 		if subs := settingsSubs[tab]; len(subs) > 0 {
@@ -82,7 +85,7 @@ func openSettings(tab string) {
 			}
 			for i, sname := range subs {
 				sname := sname
-				h := ed.buttonAt(sname, ed.x+i*112, ed.y, 104, 32, "seg", func() { sub[tab] = sname; rebuildPopup(build) })
+				h := ed.buttonAt(sname, ed.x+i*124, ed.y, 118, 32, "seg", func() { sub[tab] = sname; rebuildPopup(build) })
 				buttons[h].on = sub[tab] == sname
 			}
 			ed.y += 44
@@ -103,6 +106,8 @@ func openSettings(tab string) {
 		case "Deck":
 			if sub[tab] == "Screen (beta)" {
 				settingsScreen(ed, &ws, rebuild)
+			} else if sub[tab] == "Screen updates" {
+				settingsScreenUpdates(ed, &ws, rebuild)
 			} else if sub[tab] == "Screen colors" {
 				settingsScreenColors(ed, &ws, rebuild)
 			} else {
