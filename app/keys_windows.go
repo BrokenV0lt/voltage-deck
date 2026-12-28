@@ -41,7 +41,13 @@ func buildTopControls() {
 	app.pageMenuBtn = ed.buttonAt("···", 648, 154, 40, 32, "ghost", func() {
 		switch menuBelow(app.pageMenuBtn, []menuItem{
 			{id: 1, text: "Add page", off: len(app.prof().Pages) >= 8},
-			{id: 4, text: "New sound board page…", off: len(app.prof().Pages) >= 8}, {id: 2, text: "Rename page…"}, {},
+			{id: 4, text: "New sound board page…", off: len(app.prof().Pages) >= 8},
+			{text: "New piano page (FL Studio)", off: len(app.prof().Pages) >= 8, sub: []menuItem{
+				{id: 5, text: "One octave, all 12 keys"}, {id: 6, text: "C major, 11 notes. K12 goes back to page 1"}}},
+			{text: "New MIDI page", off: len(app.prof().Pages) >= 8, sub: []menuItem{
+				{id: 7, text: "Notes: one octave, all 12 keys"}, {id: 8, text: "Drum pads: 11 pads. K12 goes back to page 1"},
+				{id: 9, text: "Buttons to link: 11 switches. K12 goes back to page 1"}}},
+			{id: 2, text: "Rename page…"}, {},
 			{id: 3, text: "Delete page", off: len(app.prof().Pages) < 2},
 		}) {
 		case 1:
@@ -52,6 +58,16 @@ func buildTopControls() {
 			guard(deletePage)()
 		case 4:
 			guard(addSoundBoardPage)()
+		case 5:
+			guard(func() { addPianoPage(false) })()
+		case 6:
+			guard(func() { addPianoPage(true) })()
+		case 7:
+			guard(func() { addMidiPage("notes") })()
+		case 8:
+			guard(func() { addMidiPage("pads") })()
+		case 9:
+			guard(func() { addMidiPage("buttons") })()
 		}
 	})
 	app.moreBtn = ed.buttonAt("···  More", 590, 704, 98, 34, "normal", func() {
@@ -91,7 +107,11 @@ func buildMenu(items []menuItem) uintptr {
 		case it.id == 0 && it.sub == nil:
 			call(pAppendMenuW, m, MF_SEPARATOR, 0, 0)
 		case it.sub != nil:
-			call(pAppendMenuW, m, MF_POPUP, buildMenu(it.sub), wptr(it.text))
+			f := uintptr(MF_POPUP)
+			if it.off {
+				f |= 0x1 /*MF_GRAYED*/
+			}
+			call(pAppendMenuW, m, f, buildMenu(it.sub), wptr(it.text))
 		default:
 			f := uintptr(MF_STRING)
 			if it.off {
@@ -216,10 +236,11 @@ func (a *App) keyMenu(i int, x, y int32) {
 	for n := range dup {
 		dup[n].id += 100
 	}
+	kbd := keys[i].Action != nil && (keys[i].Action.Type == "kbd" || keys[i].Action.Type == "midi") // these are held, so no hold or double-tap
 	cmd := menuAt(x, y, []menuItem{
 		{id: 1, text: "Copy"}, {id: 2, text: "Paste", off: clipboardKey == nil}, {},
 		{text: "Swap with", sub: swap}, {text: "Copy to", sub: dup}, {},
-		{id: 5, text: gestureLabel("When held", keys[i].Hold)}, {id: 6, text: gestureLabel("When double-tapped", keys[i].Double)}, {},
+		{id: 5, text: gestureLabel("When held", keys[i].Hold), off: kbd}, {id: 6, text: gestureLabel("When double-tapped", keys[i].Double), off: kbd}, {},
 		{id: 3, text: "Test this key"}, {},
 		{id: 4, text: "Clear key"},
 	})

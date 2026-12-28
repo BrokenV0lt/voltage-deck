@@ -10,6 +10,7 @@ The Windows app and the firmware for the **Voltage Deck**, a 12-key stream deck 
 ## What the app does
 - Runs an action for each key: hotkeys, typed text, media keys, programs, websites, sounds, OBS scenes/mute/recording/streaming/sources, Twitch clips/markers/ads/chat, page and profile switching, and multi-step actions with waits.
 - Supports hold and double-tap on each key, pages and profiles, per-game profiles, live OBS key lights, and a sound board on any audio output.
+- Keys can act like a real keyboard (held as long as you press) or as a MIDI controller for music software such as FL Studio.
 - Shares a profile as one `.voltagedeck` file.
 - Installs, updates and talks to the deck's firmware.
 

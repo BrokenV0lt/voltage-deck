@@ -4,7 +4,7 @@
 
 #define VD_PROTO 1
 #define VD_FW_MAJOR 2
-#define VD_FW_MINOR 0
+#define VD_FW_MINOR 1   // 2.1: MIDI
 
 #define VD_NUM_KEYS 12
 #define VD_REPORT 64
@@ -19,6 +19,8 @@
 #define VD_CMD_BOOTSEL 0x07    // reboot into the USB bootloader (firmware update)
 #define VD_CMD_BYE 0x08        // the app is closing: go back to standalone keys right away
 #define VD_CMD_STATE 0x09      // reply: pressed-key mask
+#define VD_CMD_MIDI 0x0A       // (2.1) [2]=count (1..20) [3..]=3-byte MIDI messages to send to the PC, in order
+#define VD_MIDI_MAX 20
 
 // deck -> host
 #define VD_REP_ACK 0x80        // reply to a command: [0]=cmd|0x80 [1]=seq [2]=status
@@ -34,6 +36,7 @@
 #define VD_KEY_NONE 1
 #define VD_KEY_KEYBOARD 2      // mods + up to 4 HID key codes, held while the key is held
 #define VD_KEY_CONSUMER 3      // a media/consumer usage, held while the key is held
+#define VD_KEY_MIDI 4          // (2.1) codes[0..2] = the MIDI message on press (note on or control change); release ends it
 
 // how long without a ping before the deck goes back to standalone keys
 #define VD_HOST_TIMEOUT_MS 3000

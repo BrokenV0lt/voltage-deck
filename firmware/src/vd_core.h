@@ -33,6 +33,19 @@ void vd_entry_encode(const vd_entry *e, uint8_t *b);
 void vd_keyboard_report(const vd_keymap *m, uint16_t held, uint8_t *mods, uint8_t codes[6]);
 uint16_t vd_consumer_usage(const vd_keymap *m, uint16_t held, int last_pressed);
 
+// ---- MIDI ----
+// Which notes are sounding, so none is ever left hanging when the app goes away or nobody was listening.
+typedef struct {
+    uint8_t on[16][16];       // note is on now (channel, note / 8, bit)
+    uint8_t touched[16][16];  // note was sent while the PC may have missed messages
+} vd_midi;
+bool vd_midi_ok(const uint8_t *m);                       // a note on/off or control change with valid data
+void vd_midi_release(const uint8_t *on, uint8_t *off);   // the message that ends a press
+void vd_midi_track(vd_midi *t, const uint8_t *m, bool delivered);
+void vd_midi_track_missed(vd_midi *t, const uint8_t *m);  // this message never reached the PC
+bool vd_midi_next_off(vd_midi *t, uint8_t *off);         // next sounding note to stop (false = none left)
+bool vd_midi_next_missed(vd_midi *t, uint8_t *off);      // after a gap: next touched note that should be silent
+
 // debounce: a key changes only after it has read the same for VD_DEBOUNCE_MS
 #define VD_DEBOUNCE_MS 5
 typedef struct {

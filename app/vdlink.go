@@ -22,14 +22,17 @@ const (
 	vdCmdBootsel  = 0x07
 	vdCmdBye      = 0x08
 	vdCmdState    = 0x09
+	vdCmdMidi     = 0x0A // firmware 2.1
 	vdAck         = 0x80
 	vdEvtKey      = 0x40
 	vdKeySignal   = 0
 	vdKeyNone     = 1
 	vdKeyKeyboard = 2
 	vdKeyConsumer = 3
+	vdKeyMidi     = 4 // firmware 2.1
+	vdMidiMax     = 20
 
-	VoltageFirmwareVersion = "2.0" // the firmware embedded in this app
+	VoltageFirmwareVersion = "2.1" // the firmware embedded in this app
 	vdLinkUsagePage        = 0xFF60
 	vdLinkUsage            = 0x61
 )
@@ -149,7 +152,7 @@ func StandaloneEntry(k *Key) VDEntry {
 	}
 	a := k.Action
 	switch a.Type {
-	case "hotkey":
+	case "hotkey", "kbd":
 		var e VDEntry
 		n := 0
 		for _, name := range a.Keys {
@@ -168,6 +171,9 @@ func StandaloneEntry(k *Key) VDEntry {
 		if u, ok := hidMedia[a.Code]; ok {
 			return VDEntry{Type: vdKeyConsumer, Usage: u}
 		}
+	case "midi": // a control switch works as a button here: the deck by itself doesn't remember on and off
+		on, _ := midiMessages(a)
+		return VDEntry{Type: vdKeyMidi, Codes: [4]byte{on[0], on[1], on[2]}}
 	case "none":
 		return VDEntry{Type: vdKeyNone}
 	}

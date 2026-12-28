@@ -48,6 +48,47 @@ static void test_reports(void) {
     assert(vd_consumer_usage(&m, 1u << 1, 1) == 0);
 }
 
+static void test_midi(void) {
+    uint8_t on[3] = {0x92, 60, 100}, off[3], cc[3] = {0xB0, 20, 127};
+    assert(vd_midi_ok(on) && vd_midi_ok(cc));
+    assert(!vd_midi_ok((uint8_t[]){0xF0, 1, 1}) && !vd_midi_ok((uint8_t[]){0x90, 128, 1}) && !vd_midi_ok((uint8_t[]){0x90, 1, 200}));
+    vd_midi_release(on, off);
+    assert(off[0] == 0x82 && off[1] == 60 && off[2] == 0);
+    vd_midi_release(cc, off);
+    assert(off[0] == 0xB0 && off[1] == 20 && off[2] == 0);
+    vd_midi t;
+    memset(&t, 0, sizeof t);
+    vd_midi_track(&t, on, true);
+    vd_midi_track(&t, (uint8_t[]){0x90, 127, 1}, true);
+    vd_midi_track(&t, (uint8_t[]){0x90, 5, 1}, true);
+    vd_midi_track(&t, (uint8_t[]){0x90, 5, 0}, true);  // velocity 0 is a note off
+    vd_midi_track(&t, cc, true);
+    assert(vd_midi_next_off(&t, off) && off[0] == 0x80 && off[1] == 127);
+    assert(vd_midi_next_off(&t, off) && off[0] == 0x82 && off[1] == 60);
+    assert(!vd_midi_next_off(&t, off));
+    // a gap: note 60 started and ended unheard, note 61 is still held
+    vd_midi_track(&t, (uint8_t[]){0x90, 60, 9}, false);
+    vd_midi_track(&t, (uint8_t[]){0x80, 60, 0}, false);
+    vd_midi_track(&t, (uint8_t[]){0x90, 61, 9}, false);
+    assert(vd_midi_next_missed(&t, off) && off[1] == 60 && !vd_midi_next_missed(&t, off));
+    // standalone entries
+    vd_entry e;
+    uint8_t b[8] = {VD_KEY_MIDI, 0, 0x90, 60, 100, 0, 0, 0}, o[8];
+    assert(vd_entry_decode(b, &e));
+    vd_entry_encode(&e, o);
+    assert(memcmp(b, o, 8) == 0);
+    b[2] = 0x80;
+    assert(!vd_entry_decode(b, &e));
+    vd_keymap m;
+    vd_keymap_default(&m);
+    m.keys[0] = (vd_entry){VD_KEY_MIDI, 0, {0x90, 60, 100, 0}, 0};
+    vd_keymap_seal(&m);
+    assert(vd_keymap_valid(&m));
+    uint8_t mods, codes[6];
+    vd_keyboard_report(&m, 1, &mods, codes);
+    assert(mods == 0 && codes[0] == 0);  // a note types nothing
+}
+
 static void test_debounce(void) {
     vd_debounce d;
     vd_debounce_init(&d);
@@ -91,6 +132,7 @@ int main(void) {
     test_entries();
     test_reports();
     test_debounce();
+    test_midi();
     test_commands();
     printf("firmware core tests: all passed\n");
     return 0;

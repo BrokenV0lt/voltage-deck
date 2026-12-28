@@ -817,6 +817,112 @@ func TestVDLink(t *testing.T) {
 	}
 }
 
+func TestHeldKeys(t *testing.T) {
+	var h HeldKeys
+	is := func(got []string, want string) {
+		t.Helper()
+		if s := strings.Join(got, "+"); s != want {
+			t.Fatalf("got %q want %q", s, want)
+		}
+	}
+	is(h.Press(0, []string{"Z"}), "Z")
+	is(h.Press(0, []string{"Z"}), "") // a second down without an up changes nothing
+	is(h.Press(1, []string{"SHIFT", "A"}), "SHIFT+A")
+	is(h.Press(2, []string{"SHIFT", "B"}), "B") // Shift is already down
+	is(h.Release(1), "A")                       // K3 still needs Shift
+	is(h.Release(2), "B+SHIFT")
+	is(h.Release(0), "Z")
+	is(h.Release(0), "")
+	is(h.Press(3, []string{"C", "C"}), "C")
+	is(h.Press(4, nil), "")
+	if !h.Held(4) || h.Held(5) || h.Held(-1) || h.Held(NumKeys) {
+		t.Fatal("held")
+	}
+	is(h.Press(-1, []string{"X"}), "")
+	is(h.Press(5, []string{"X"}), "X")
+	is(h.ReleaseAll(), "C+X")
+	if len(h.n) != 0 || h.Held(3) || h.Held(4) {
+		t.Fatal("something stayed down")
+	}
+}
+
+func TestMidi(t *testing.T) {
+	if NoteName(60) != "C5" || NoteName(61) != "C#5" || NoteName(0) != "C0" || NoteName(127) != "G10" {
+		t.Fatal("note names")
+	}
+	on, off := midiMessages(NewAction("midi"))
+	if on != (midiMsg{0x90, 60, 100}) || off != (midiMsg{0x80, 60, 0}) {
+		t.Fatal(on, off)
+	}
+	// numbers from a hand-edited or shared file can't make an invalid message
+	for _, a := range []*Action{{Num: 999, Chan: 99, Vel: 999}, {Num: -5, Chan: -1, Vel: -9}, {Mode: "cc", Num: 300}, {Mode: "cctoggle", Num: -1, Chan: 17}} {
+		on, off := midiMessages(a)
+		for _, m := range []midiMsg{on, off} {
+			if s := m[0] >> 4; (s != 8 && s != 9 && s != 0xB) || m[1] > 127 || m[2] > 127 {
+				t.Fatalf("%+v: % x", a, m)
+			}
+		}
+		if on[2] == 0 || off[2] != 0 {
+			t.Fatal("press and release", on, off)
+		}
+		_ = Summary(&Action{Type: "midi", Num: a.Num, Mode: a.Mode})
+	}
+	if b := midiArgs([]midiMsg{{0x90, 1, 2}, {0x80, 1, 0}}); len(b) != 7 || b[0] != 2 || b[4] != 0x80 {
+		t.Fatal(b)
+	}
+	if 2+1+3*vdMidiMax > vdReport {
+		t.Fatal("a full batch must fit one report")
+	}
+	e := StandaloneEntry(&Key{Action: NewAction("midi")})
+	if e.Type != vdKeyMidi || e.Codes != [4]byte{0x90, 60, 100, 0} || parseVDEntry(e.bytes()) != e {
+		t.Fatalf("%+v", e)
+	}
+	if e.forFirmware("2.0").Type != vdKeyNone || e.forFirmware("2.1") != e || (VDEntry{Type: vdKeyKeyboard, Mods: 1}).forFirmware("2.0").Mods != 1 {
+		t.Fatal("old firmware must not get MIDI keys")
+	}
+	for _, kind := range []string{"notes", "pads", "buttons"} {
+		p, seen := MidiPage(kind), map[int]bool{}
+		for i, k := range p.Keys {
+			if kind != "notes" && i == NumKeys-1 {
+				if k.Action.Type != "page" {
+					t.Fatal("K12")
+				}
+				continue
+			}
+			if k.Action.Type != "midi" || seen[k.Action.Num] {
+				t.Fatalf("%s K%d %+v", kind, i+1, k.Action)
+			}
+			seen[k.Action.Num] = true
+		}
+	}
+}
+
+func TestPianoPages(t *testing.T) {
+	for _, major := range []bool{false, true} {
+		p := PianoPage(major)
+		seen := map[string]bool{}
+		for i, k := range p.Keys {
+			if major && i == NumKeys-1 {
+				if k.Action.Type != "page" {
+					t.Fatal("K12 should go back")
+				}
+				continue
+			}
+			if k.Action.Type != "kbd" || len(k.Action.Keys) != 1 || seen[k.Action.Keys[0]] {
+				t.Fatalf("K%d: %+v", i+1, k.Action)
+			}
+			seen[k.Action.Keys[0]] = true
+			// the deck holds the same key by itself when the app is closed
+			if e := StandaloneEntry(k); e.Type != vdKeyKeyboard || e.Codes[0] != hidKeyCodes[k.Action.Keys[0]] {
+				t.Fatalf("standalone %+v", e)
+			}
+		}
+		if p.Keys[8].Label != "C" || p.Keys[8].Action.Keys[0] != "Z" {
+			t.Fatal("the lowest C belongs bottom-left")
+		}
+	}
+}
+
 func TestIsDeckProduct(t *testing.T) {
 	for s, want := range map[string]bool{"Voltage Deck": true, "Voltage Deck keys": true, "voltage deck link": true, " Voltage Deck ": true, "Voltage Decker": false, "Keyboard": false, "": false} {
 		if IsDeckProduct(s) != want {

@@ -437,15 +437,20 @@ func registerHotkeys() {
 
 func (a *App) pressKey(i int) { a.pressKeyGesture(i, GestureTap) }
 
-func (a *App) pressKeyGesture(i int, g Gesture) {
-	if i < 0 || i >= NumKeys {
-		return
-	}
+// flashKey lights the key in the window for a moment.
+func (a *App) flashKey(i int) {
 	if a.cfg.Settings.FlashKeys {
 		a.flash = i
 		call(pSetTimer, a.hwnd, TIMER_FLASH, 220, 0)
 		call(pInvalidateRect, a.hwnd, 0, 0)
 	}
+}
+
+func (a *App) pressKeyGesture(i int, g Gesture) {
+	if i < 0 || i >= NumKeys {
+		return
+	}
+	a.flashKey(i)
 	k := a.curPage().Keys[i] // always the SAVED key — unsaved edits never fire
 	src := k.ActionFor(g)
 	if src == nil {
@@ -752,6 +757,7 @@ func mainProc(hwnd uintptr, msg uint32, wp, lp uintptr) uintptr {
 			call(pUnregisterHotKey, hwnd, uintptr(HOTKEY_BASE+i))
 		}
 		removeTray()
+		kbReleaseAll()
 		stopLink()
 		stopRecording()
 		stopAllSounds()

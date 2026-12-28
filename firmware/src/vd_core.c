@@ -28,12 +28,19 @@ bool vd_keymap_valid(const vd_keymap *m) {
     if (m->magic != VD_MAP_MAGIC || m->version != 1 || m->count != VD_NUM_KEYS) return false;
     if (m->crc != vd_crc32(m, (uint32_t)((const uint8_t *)&m->crc - (const uint8_t *)m))) return false;
     for (int i = 0; i < VD_NUM_KEYS; i++)
-        if (m->keys[i].type > VD_KEY_CONSUMER) return false;
+        if (m->keys[i].type > VD_KEY_MIDI) return false;
     return true;
 }
 
 bool vd_entry_decode(const uint8_t *b, vd_entry *e) {
-    if (b[0] > VD_KEY_CONSUMER) return false;
+    if (b[0] > VD_KEY_MIDI) return false;
+    if (b[0] == VD_KEY_MIDI) {
+        if (!vd_midi_ok(b + 2) || (b[2] >> 4) == 0x8) return false;
+        memset(e, 0, sizeof *e);
+        e->type = VD_KEY_MIDI;
+        memcpy(e->codes, b + 2, 3);
+        return true;
+    }
     e->type = b[0];
     e->mods = b[1];
     for (int i = 0; i < 4; i++) {
@@ -85,6 +92,52 @@ uint16_t vd_consumer_usage(const vd_keymap *m, uint16_t held, int last_pressed) 
         if ((held & (1u << i)) && m->keys[i].type == VD_KEY_CONSUMER) return m->keys[i].usage;
     return 0;
 }
+
+bool vd_midi_ok(const uint8_t *m) {
+    uint8_t s = m[0] >> 4;
+    return (s == 0x8 || s == 0x9 || s == 0xB) && m[1] < 128 && m[2] < 128;
+}
+
+void vd_midi_release(const uint8_t *on, uint8_t *off) {
+    off[0] = (on[0] >> 4) == 0x9 ? (uint8_t)(0x80 | (on[0] & 0x0F)) : on[0];  // a control goes back to 0
+    off[1] = on[1];
+    off[2] = 0;
+}
+
+void vd_midi_track(vd_midi *t, const uint8_t *m, bool delivered) {
+    uint8_t s = m[0] >> 4, ch = m[0] & 0x0F, bit = (uint8_t)(1u << (m[1] & 7));
+    if (s != 0x8 && s != 0x9) return;
+    if (s == 0x9 && m[2]) t->on[ch][m[1] >> 3] |= bit;
+    else t->on[ch][m[1] >> 3] &= (uint8_t)~bit;
+    if (!delivered) t->touched[ch][m[1] >> 3] |= bit;
+}
+
+void vd_midi_track_missed(vd_midi *t, const uint8_t *m) {
+    if ((m[0] >> 4) == 0x8 || (m[0] >> 4) == 0x9) t->touched[m[0] & 0x0F][m[1] >> 3] |= (uint8_t)(1u << (m[1] & 7));
+}
+
+static bool take_note(uint8_t set[16][16], const uint8_t skip[16][16], uint8_t *off) {
+    for (int c = 0; c < 16; c++)
+        for (int b = 0; b < 16; b++) {
+            uint8_t v = set[c][b];
+            if (skip) {
+                v &= (uint8_t)~skip[c][b];
+                set[c][b] = v;  // notes that are meant to sound are fine as they are
+            }
+            for (int i = 0; v && i < 8; i++)
+                if (v & (1u << i)) {
+                    set[c][b] &= (uint8_t)~(1u << i);
+                    off[0] = (uint8_t)(0x80 | c);
+                    off[1] = (uint8_t)(b * 8 + i);
+                    off[2] = 0;
+                    return true;
+                }
+        }
+    return false;
+}
+
+bool vd_midi_next_off(vd_midi *t, uint8_t *off) { return take_note(t->on, NULL, off); }
+bool vd_midi_next_missed(vd_midi *t, uint8_t *off) { return take_note(t->touched, (const uint8_t(*)[16])t->on, off); }
 
 void vd_debounce_init(vd_debounce *d) { memset(d, 0, sizeof *d); }
 
@@ -138,7 +191,7 @@ bool vd_handle(vd_state *s, const uint8_t *in, uint8_t *out) {
         s->led_mode = in[2];
         return true;
     default:
-        out[2] = VD_ERR_CMD;  // HELLO, SAVE, BOOTSEL and STATE need the hardware: main.c answers those
+        out[2] = VD_ERR_CMD;  // HELLO, SAVE, BOOTSEL, STATE and MIDI need the hardware: main.c answers those
         return false;
     }
 }

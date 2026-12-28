@@ -1,5 +1,22 @@
 [
  {
+  "version": "2.3.0",
+  "date": "2026-12-27",
+  "notes": [
+   "MIDI (beta): the deck can be a MIDI controller. New action: MIDI note or control, and ready-made pages under Page ··· → New MIDI page (notes, drum pads, or buttons to link). Music software gets it even in the background. No driver needed",
+   "Voltage firmware 2.1 adds the MIDI port. Update in More → Set up deck. Everything else keeps working on 2.0"
+  ]
+ },
+ {
+  "version": "2.2.0",
+  "date": "2026-12-27",
+  "notes": [
+   "New action: Keyboard key (stays held). The deck key works like a key on a real keyboard: it stays down for as long as you hold it, and you can hold several at once. Good for playing notes in FL Studio and for games",
+   "New piano pages for FL Studio: Page ··· → New piano page. Pick one octave on all 12 keys, or 11 notes of C major with K12 going back to page 1. Turn on Typing keyboard to piano keyboard in FL Studio (Ctrl+T) to play",
+   "Keyboard keys on page 1 also work with the app closed (Voltage firmware)"
+  ]
+ },
+ {
   "version": "2.1.3",
   "date": "2026-12-27",
   "notes": [

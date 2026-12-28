@@ -1,6 +1,7 @@
-// USB descriptors: one device named "Voltage Deck" with two HID interfaces.
+// USB descriptors: one device named "Voltage Deck" with two HID interfaces and MIDI.
 //   0: keys    keyboard (report 1) + media/consumer (report 2)
 //   1: link    vendor raw HID, usage page 0xFF60, 64-byte in/out (the app talks to the deck here)
+//   2+3: MIDI  a standard USB MIDI port, so music software needs no driver
 #include <string.h>
 #include "pico/unique_id.h"
 #include "tusb.h"
@@ -17,7 +18,7 @@
 #define VD_PID 0x0001
 #endif
 
-enum { ITF_KEYS = 0, ITF_LINK = 1, ITF_TOTAL };
+enum { ITF_KEYS = 0, ITF_LINK = 1, ITF_MIDI = 2, ITF_MIDI_STREAMING = 3, ITF_TOTAL };
 enum { REPORT_KEYBOARD = 1, REPORT_CONSUMER = 2 };
 
 static const tusb_desc_device_t device = {
@@ -70,12 +71,15 @@ const uint8_t *tud_hid_descriptor_report_cb(uint8_t instance) {
 #define EP_KEYS_IN 0x81
 #define EP_LINK_OUT 0x02
 #define EP_LINK_IN 0x82
-#define CONFIG_LEN (TUD_CONFIG_DESC_LEN + TUD_HID_DESC_LEN + TUD_HID_INOUT_DESC_LEN)
+#define EP_MIDI_OUT 0x03
+#define EP_MIDI_IN 0x83
+#define CONFIG_LEN (TUD_CONFIG_DESC_LEN + TUD_HID_DESC_LEN + TUD_HID_INOUT_DESC_LEN + TUD_MIDI_DESC_LEN)
 
 static const uint8_t config[] = {
     TUD_CONFIG_DESCRIPTOR(1, ITF_TOTAL, 0, CONFIG_LEN, TUSB_DESC_CONFIG_ATT_REMOTE_WAKEUP, 100),
     TUD_HID_DESCRIPTOR(ITF_KEYS, 4, HID_ITF_PROTOCOL_NONE, sizeof(keys_report), EP_KEYS_IN, 16, 1),
     TUD_HID_INOUT_DESCRIPTOR(ITF_LINK, 5, HID_ITF_PROTOCOL_NONE, sizeof(link_report), EP_LINK_OUT, EP_LINK_IN, VD_REPORT, 1),
+    TUD_MIDI_DESCRIPTOR(ITF_MIDI, 6, EP_MIDI_OUT, EP_MIDI_IN, 64),
 };
 
 const uint8_t *tud_descriptor_configuration_cb(uint8_t index) {
@@ -90,6 +94,7 @@ static const char *strings[] = {
     NULL,               // 3: serial = the board's unique ID
     "Voltage Deck keys",
     "Voltage Deck link",
+    "Voltage Deck MIDI",
 };
 
 static uint16_t str_buf[40];

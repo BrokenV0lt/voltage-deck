@@ -16,7 +16,7 @@ import (
 const AppName = "Voltage Deck"
 
 // AppVersion is bumped for every release; the update checker compares against it.
-var AppVersion = "2.1.3"
+var AppVersion = "2.3.0"
 
 // UpdateURL points at the release channel (a GitHub "releases/latest" API URL or a small JSON file:
 // {"version":"1.2.0","url":"https://.../Voltage Deck.exe","notes":"...","sha256":"..."}).
@@ -27,7 +27,7 @@ const NumKeys = 12
 
 type Action struct {
 	Type    string    `json:"type"`              // see ActionTypes
-	Keys    []string  `json:"keys,omitempty"`    // hotkey
+	Keys    []string  `json:"keys,omitempty"`    // hotkey, kbd
 	Text    string    `json:"text,omitempty"`    // text
 	Enter   bool      `json:"enter,omitempty"`   // text
 	Code    string    `json:"code,omitempty"`    // media
@@ -44,6 +44,9 @@ type Action struct {
 	Secs    int       `json:"secs,omitempty"`    // twitch_ad
 	Device  string    `json:"device,omitempty"`  // sound: output device name ("" = the app's sound output)
 	Restart bool      `json:"restart,omitempty"` // sound: pressing again while it plays stops it
+	Num     int       `json:"num,omitempty"`     // midi: note or control number, 0..127
+	Chan    int       `json:"chan,omitempty"`    // midi: channel 1..16
+	Vel     int       `json:"vel,omitempty"`     // midi: how hard a note is hit, 1..127
 	Steps   []*Action `json:"steps,omitempty"`   // multi
 	A       *Action   `json:"a,omitempty"`       // toggle
 	B       *Action   `json:"b,omitempty"`       // toggle
@@ -345,6 +348,8 @@ const MaxSteps = 20
 var ActionTypes = []struct{ ID, Name string }{
 	{"none", "Do nothing"},
 	{"hotkey", "Key combo"},
+	{"kbd", "Keyboard key (stays held)"},
+	{"midi", "MIDI note or control"},
 	{"text", "Type text"},
 	{"media", "Media / volume key"},
 	{"launch", "Open an app or file"},
@@ -452,7 +457,7 @@ func Summary(a *Action) string {
 		return ""
 	}
 	switch a.Type {
-	case "hotkey":
+	case "hotkey", "kbd":
 		if len(a.Keys) == 0 {
 			return "(no keys set)"
 		}
@@ -485,6 +490,8 @@ func Summary(a *Action) string {
 		return "♪ " + short(base(a.Path), 18)
 	case "sound_stop":
 		return "stop all sounds"
+	case "midi":
+		return midiSummary(a)
 	case "obs_scene":
 		return "scene: " + short(a.Scene, 16)
 	case "obs_mute":
@@ -556,6 +563,8 @@ func NewAction(t string) *Action {
 		a.Code = "PLAY_PAUSE"
 	case "sound":
 		a.Volume = 80
+	case "midi":
+		a.Mode, a.Num, a.Chan, a.Vel = "note", 60, 1, 100
 	case "obs_mute":
 		a.Mode, a.Input = "toggle", "Mic/Aux"
 	case "obs_stream", "obs_record", "obs_source":

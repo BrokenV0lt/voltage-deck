@@ -11,7 +11,7 @@ target_link_libraries(voltage_deck PRIVATE pico_stdlib pico_unique_id hardware_f
 pico_enable_stdio_usb(voltage_deck 0)
 pico_enable_stdio_uart(voltage_deck 0)
 pico_set_program_name(voltage_deck "Voltage Deck firmware")
-pico_set_program_version(voltage_deck "2.0")
+pico_set_program_version(voltage_deck "2.1")
 pico_add_extra_outputs(voltage_deck)
 # your own USB IDs for decks you sell: cmake -DVD_VID=0x2E8A -DVD_PID=0x1234 ...
 if(DEFINED VD_VID)

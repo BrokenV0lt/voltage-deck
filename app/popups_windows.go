@@ -307,6 +307,38 @@ func addPage() {
 	app.toast("New page added. K12 takes you back to page 1 — give a key on page 1 a \"Switch page\" action to get here.", false)
 }
 
+func addPianoPage(major bool) {
+	p := app.prof()
+	if len(p.Pages) >= 8 {
+		app.toast("Up to 8 pages per profile.", true)
+		return
+	}
+	p.Pages = append(p.Pages, PianoPage(major))
+	app.save()
+	app.gotoPage(strconv.Itoa(len(p.Pages)))
+	if !linkUp() {
+		app.toast("Piano page added. Holding notes needs the Voltage firmware: More → Set up deck.", true)
+		return
+	}
+	app.toast("Piano page added. In FL Studio, turn on Typing keyboard to piano (Ctrl+T), then play.", false)
+}
+
+func addMidiPage(kind string) {
+	p := app.prof()
+	if len(p.Pages) >= 8 {
+		app.toast("Up to 8 pages per profile.", true)
+		return
+	}
+	p.Pages = append(p.Pages, MidiPage(kind))
+	app.save()
+	app.gotoPage(strconv.Itoa(len(p.Pages)))
+	if err := midiReady(); err != nil {
+		app.toast("MIDI page added. "+err.Error()+".", true)
+		return
+	}
+	app.toast("MIDI page added. In your music app's MIDI settings, turn on the input called \"Voltage Deck\".", false)
+}
+
 func addSoundBoardPage() {
 	p := app.prof()
 	if len(p.Pages) >= 8 {

@@ -1,10 +1,11 @@
-// Voltage Deck firmware 2.0 (Raspberry Pi Pico / Pico 2 and compatible boards).
+// Voltage Deck firmware 2.1 (Raspberry Pi Pico / Pico 2 and compatible boards).
 //
 // The deck is one USB device, "Voltage Deck", with no drive and no serial port.
 //  - With the Voltage Deck app connected (it pings over the link), every press and release goes to the app,
 //    which runs the key's action, so hold and double-tap work.
 //  - Without the app, each key does its standalone action, saved in flash by the app: a hotkey, a media key,
 //    or (by default) the Ctrl+Alt+Shift+F13..F24 signal that Voltage Deck 1.x listens for.
+//  - It is also a standard MIDI port. The app sends notes through it, and MIDI keys work without the app too.
 #include <string.h>
 #include "hardware/flash.h"
 #include "hardware/gpio.h"
@@ -55,6 +56,64 @@ static void keys_push(uint8_t id, const uint8_t *d, uint8_t len) {
     keys_head = next;
 }
 
+// ---- MIDI out ----
+#define MIDI_QN 64
+#define MIDI_STALL_MS 100
+static uint8_t midi_q[MIDI_QN][3];
+static uint8_t midi_head, midi_tail;
+static uint32_t midi_moved;      // last time the PC took something, or the queue was empty
+static bool midi_missed;         // messages were thrown away because nobody was listening
+static vd_midi notes;
+
+static void midi_send(const uint8_t *m) {
+    uint8_t next = (uint8_t)((midi_head + 1) % MIDI_QN);
+    if (next == midi_tail) midi_missed = true;
+    vd_midi_track(&notes, m, !midi_missed);
+    if (midi_missed) return;  // nobody is listening: don't pile up old notes for later
+    memcpy(midi_q[midi_head], m, 3);
+    midi_head = next;
+}
+
+static void midi_all_off(void) {
+    uint8_t off[3];
+    while (vd_midi_next_off(&notes, off)) midi_send(off);
+}
+
+static bool midi_write(const uint8_t *m) {
+    uint8_t p[4] = {(uint8_t)(m[0] >> 4), m[0], m[1], m[2]};
+    return tud_midi_packet_write(p);
+}
+
+static void midi_flush(uint32_t now) {
+    uint8_t p[4];
+    while (tud_midi_available()) tud_midi_packet_read(p);  // the deck has nothing to do with incoming MIDI
+    if (midi_missed) {
+        // the PC listens again: silence anything it may have heard start but not stop
+        static uint8_t off[3];
+        static bool have;
+        while (have || vd_midi_next_missed(&notes, off)) {
+            have = !midi_write(off);
+            if (have) break;
+        }
+        if (!have) midi_missed = false;
+        midi_moved = now;
+    }
+    while (!midi_missed && midi_head != midi_tail) {
+        if (!midi_write(midi_q[midi_tail])) break;
+        midi_tail = (uint8_t)((midi_tail + 1) % MIDI_QN);
+        midi_moved = now;
+    }
+    if (midi_head == midi_tail) midi_moved = now;
+    else if ((uint32_t)(now - midi_moved) > MIDI_STALL_MS) {
+        // no music software is reading: don't save old notes up for later
+        while (midi_tail != midi_head) {
+            vd_midi_track_missed(&notes, midi_q[midi_tail]);
+            midi_tail = (uint8_t)((midi_tail + 1) % MIDI_QN);
+        }
+        midi_missed = true;
+    }
+}
+
 static void flush_queues(void) {
     if (keys_head != keys_tail && tud_hid_n_ready(ITF_KEYS)) {
         key_report *r = &keys_q[keys_tail];
@@ -102,6 +161,8 @@ static uint16_t read_keys(void) {
     return m;
 }
 
+static uint16_t midi_held;      // keys whose standalone MIDI message is waiting for its release
+static uint8_t midi_on[VD_NUM_KEYS][3];
 static uint16_t sent_kb_mask;   // keys whose standalone action is currently held down
 static void send_standalone(void) {
     uint8_t r[8] = {0};
@@ -127,6 +188,19 @@ static void key_changed(int i, bool down, uint32_t now) {
         link_push(r);
         return;
     }
+    if (keymap.keys[i].type == VD_KEY_MIDI || midi_held & (1u << i)) {
+        if (down) {
+            memcpy(midi_on[i], keymap.keys[i].codes, 3);
+            midi_held |= (uint16_t)(1u << i);
+            midi_send(midi_on[i]);
+        } else if (midi_held & (1u << i)) {
+            uint8_t off[3];
+            vd_midi_release(midi_on[i], off);
+            midi_held &= (uint16_t)~(1u << i);
+            midi_send(off);
+        }
+        return;
+    }
     if (down) sent_kb_mask |= (uint16_t)(1u << i);
     else sent_kb_mask &= (uint16_t)~(1u << i);
     send_standalone();
@@ -135,6 +209,14 @@ static void key_changed(int i, bool down, uint32_t now) {
 static void set_host(bool on) {
     if (on == host_on) return;
     host_on = on;
+    for (int i = 0; i < VD_NUM_KEYS; i++)
+        if (midi_held & (1u << i)) {
+            uint8_t off[3];
+            vd_midi_release(midi_on[i], off);
+            midi_send(off);
+        }
+    midi_held = 0;
+    midi_all_off();  // the app came or went: nothing keeps sounding
     if (on && sent_kb_mask) {  // release anything still held in standalone mode
         sent_kb_mask = 0;
         send_standalone();
@@ -142,17 +224,20 @@ static void set_host(bool on) {
 }
 
 // ---- the app link ----
-static uint8_t cmd_buf[VD_REPORT];
-static volatile bool cmd_ready;
+#define CMD_QN 8  // a burst of commands (notes) must not lose any
+static uint8_t cmd_q[CMD_QN][VD_REPORT];
+static uint8_t cmd_head, cmd_tail;
 static bool bootsel_pending;
 static uint32_t bootsel_at;
 
 void tud_hid_set_report_cb(uint8_t instance, uint8_t report_id, hid_report_type_t type, const uint8_t *buf, uint16_t len) {
     (void)report_id;
-    if (instance != ITF_LINK || type == HID_REPORT_TYPE_FEATURE || cmd_ready) return;
-    memset(cmd_buf, 0, sizeof cmd_buf);
-    memcpy(cmd_buf, buf, len > VD_REPORT ? VD_REPORT : len);
-    cmd_ready = true;
+    if (instance != ITF_LINK || type == HID_REPORT_TYPE_FEATURE) return;
+    uint8_t next = (uint8_t)((cmd_head + 1) % CMD_QN);
+    if (next == cmd_tail) return;  // full: the app gets no reply and tries again
+    memset(cmd_q[cmd_head], 0, VD_REPORT);
+    memcpy(cmd_q[cmd_head], buf, len > VD_REPORT ? VD_REPORT : len);
+    cmd_head = next;
 }
 
 uint16_t tud_hid_get_report_cb(uint8_t instance, uint8_t report_id, hid_report_type_t type, uint8_t *buf, uint16_t len) {
@@ -160,7 +245,7 @@ uint16_t tud_hid_get_report_cb(uint8_t instance, uint8_t report_id, hid_report_t
     return 0;
 }
 
-static void handle_command(uint32_t now) {
+static void handle_command(const uint8_t *cmd_buf, uint32_t now) {
     uint8_t out[VD_REPORT];
     uint8_t cmd = cmd_buf[0];
     host_seen = now;
@@ -201,6 +286,14 @@ static void handle_command(uint32_t now) {
         out[3] = (uint8_t)(deb.stable & 0xFF);
         out[4] = (uint8_t)(deb.stable >> 8);
         break;
+    case VD_CMD_MIDI: {
+        uint8_t n = cmd_buf[2];
+        out[2] = n >= 1 && n <= VD_MIDI_MAX ? VD_OK : VD_ERR_ARG;
+        for (uint8_t i = 0; out[2] == VD_OK && i < n; i++)
+            if (!vd_midi_ok(cmd_buf + 3 + 3 * i)) out[2] = VD_ERR_ARG;
+        for (uint8_t i = 0; out[2] == VD_OK && i < n; i++) midi_send(cmd_buf + 3 + 3 * i);
+        break;
+    }
     default:
         break;  // out[2] already says VD_ERR_CMD
     }
@@ -225,9 +318,9 @@ int main(void) {
     while (true) {
         tud_task();
         uint32_t now = to_ms_since_boot(get_absolute_time());
-        if (cmd_ready) {
-            handle_command(now);
-            cmd_ready = false;
+        while (cmd_tail != cmd_head) {
+            handle_command(cmd_q[cmd_tail], now);
+            cmd_tail = (uint8_t)((cmd_tail + 1) % CMD_QN);
         }
         if (host_on && (uint32_t)(now - host_seen) > VD_HOST_TIMEOUT_MS) set_host(false);
         if (state.led_mode == 1) led(false);
@@ -239,6 +332,7 @@ int main(void) {
                 if (changed & (1u << i)) key_changed(i, (deb.stable >> i) & 1u, now);
         }
         flush_queues();
+        midi_flush(now);
         if (bootsel_pending && (int32_t)(now - bootsel_at) >= 0) {
             led(false);
             reset_usb_boot(0, 0);  // the bootloader drive appears; the app copies the new firmware there

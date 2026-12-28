@@ -211,6 +211,7 @@ func startLink() {
 	link.want = make(chan [NumKeys]VDEntry, 1)
 	link.bootsel = make(chan chan error, 1)
 	link.stop = make(chan struct{})
+	startMidi()
 	go linkLoop(link.want, link.bootsel, link.stop)
 }
 
@@ -322,16 +323,17 @@ func linkLoop(wantCh chan [NumKeys]VDEntry, bootCh chan chan error, stop chan st
 
 // syncKeys sets only the keys that differ and saves once, so flash is written only when something changed.
 func syncKeys(c *vdConn, want [NumKeys]VDEntry) error {
-	changed := false
+	changed, fw := false, linkInfo().Version()
 	for i := 0; i < NumKeys; i++ {
 		r, err := c.do(vdCmdGetKey, byte(i))
 		if err != nil {
 			return err
 		}
-		if parseVDEntry(r[4:12]) == want[i] {
+		e := want[i].forFirmware(fw)
+		if parseVDEntry(r[4:12]) == e {
 			continue
 		}
-		if _, err := c.do(vdCmdSetKey, append([]byte{byte(i)}, want[i].bytes()...)...); err != nil {
+		if _, err := c.do(vdCmdSetKey, append([]byte{byte(i)}, e.bytes()...)...); err != nil {
 			return err
 		}
 		changed = true

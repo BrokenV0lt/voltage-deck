@@ -112,6 +112,58 @@ func pressCombo(keys []string) {
 	sendInputs(ups)
 }
 
+// ---------- keyboard keys that stay down while the deck key is down ----------
+
+var (
+	kbHeld   HeldKeys
+	kbRepeat int // changes whenever the repeating key changes, so an older timer stops
+)
+
+func keyInputs(names []string, up bool) []INPUT {
+	var ins []INPUT
+	for _, k := range names {
+		if v, ok := vkByName[strings.ToUpper(k)]; ok {
+			ins = append(ins, keyInput(v, up))
+		}
+	}
+	return ins
+}
+
+// kbDown and kbUp run on the UI thread, straight from the deck's press and release, so notes start right away.
+func (a *App) kbDown(i int, keys []string) {
+	down := kbHeld.Press(i, keys)
+	sendInputs(keyInputs(down, false))
+	if n := len(down); n > 0 && indexOf(Modifiers, down[n-1]) < 0 {
+		kbRepeat++
+		a.repeatKey(down[n-1], kbRepeat, 500*time.Millisecond)
+	}
+}
+
+func (a *App) kbUp(i int) {
+	if up := kbHeld.Release(i); len(up) > 0 {
+		kbRepeat++
+		sendInputs(keyInputs(up, true))
+	}
+}
+
+func kbReleaseAll() {
+	kbRepeat++
+	sendInputs(keyInputs(kbHeld.ReleaseAll(), true))
+}
+
+// repeatKey repeats the last key pressed while it's held, like a keyboard does. FL Studio ignores repeats for notes.
+func (a *App) repeatKey(name string, id int, wait time.Duration) {
+	time.AfterFunc(wait, func() {
+		a.later(func() {
+			if id != kbRepeat {
+				return
+			}
+			sendInputs(keyInputs([]string{name}, false))
+			a.repeatKey(name, id, 33*time.Millisecond)
+		})
+	})
+}
+
 func typeText(s string, enter bool) {
 	for _, r := range s {
 		if r == '\n' {
@@ -224,9 +276,11 @@ func run(a *Action, where string, depth int) error {
 	}
 	switch a.Type {
 	case "none":
-	case "hotkey":
+	case "hotkey", "kbd": // kbd gets here only without a real press and release (Test, a click in the app, old firmware)
 		waitModifiersUp()
 		pressCombo(a.Keys)
+	case "midi":
+		return midiTap(a)
 	case "text":
 		waitModifiersUp()
 		typeText(a.Text, a.Enter)

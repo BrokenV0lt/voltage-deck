@@ -502,7 +502,7 @@ func (a *App) rebuildEditor() {
 	actionFields(ed, k.Action, changed, func() { a.rebuildEditor() }, true)
 
 	// hold and double-tap (Voltage firmware): one compact row, also on the key's right-click menu
-	if ed.y+36 <= 690 {
+	if ed.y+36 <= 690 && k.Action.Type != "kbd" && k.Action.Type != "midi" {
 		ed.y += 4
 		gestureButton(ed, "Hold", ed.x, 192, k, GestureHold, changed, func() { a.rebuildEditor() })
 		gestureButton(ed, "Double", ed.x+200, 192, k, GestureDouble, changed, func() { a.rebuildEditor() })
@@ -553,12 +553,20 @@ func actionFields(ed *Editor, a *Action, changed func(), rebuild func(), topLeve
 	case "none":
 		ed.note("This key does nothing yet. Pick an action above.", 1)
 
-	case "hotkey":
-		ed.caption("Key combo")
+	case "hotkey", "kbd":
+		if a.Type == "kbd" {
+			ed.caption("Keyboard key")
+		} else {
+			ed.caption("Key combo")
+		}
 		disp := ed.box(orDefault2(PrettyKeys(a.Keys), "none yet"), 40)
 		var rec uintptr
 		rec = ed.buttonAt("● Record", ed.x, ed.y, 110, 30, "primary", func() {
-			setText(disp, "Press the combo now…  (Esc cancels)")
+			if a.Type == "kbd" {
+				setText(disp, "Press the key now…  (Esc cancels)")
+			} else {
+				setText(disp, "Press the combo now…  (Esc cancels)")
+			}
 			buttons[rec].text = "Listening…"
 			call(pInvalidateRect, rec, 0, 1)
 			startRecording(func(keys []string) {
@@ -614,6 +622,14 @@ func actionFields(ed *Editor, a *Action, changed func(), rebuild func(), topLeve
 			changed()
 		})
 		ed.y += 44
+		if a.Type == "kbd" {
+			ed.note("Works like a key on a real keyboard: it stays down for as long as you hold it, and you can hold several at once. Good for FL Studio notes and games.", 3)
+			ed.note("Hold and double-tap actions don't run on this kind of key.", 1)
+			if !linkUp() {
+				ed.note("Staying held needs the Voltage firmware (More → Set up deck). Without it, the key is only tapped.", 2)
+			}
+			break
+		}
 		ed.note("Tip: for OBS or other apps' hotkeys, combos with F13–F24 never clash with games or your keyboard.", 2)
 
 	case "text":
@@ -622,6 +638,78 @@ func actionFields(ed *Editor, a *Action, changed func(), rebuild func(), topLeve
 		ed.toggleAt("Press Enter after typing", ed.x, ed.y, 220, a.Enter, func(on bool) { a.Enter = on; changed() })
 		ed.y += 42
 		ed.note("Types into whatever window is in front — chat, Discord, a game's chat box. Emoji work too.", 2)
+
+	case "midi":
+		ed.caption("What it sends")
+		names, sel := []string{}, 0
+		for i, m := range MidiModes {
+			names = append(names, m.Name)
+			if m.ID == a.Mode {
+				sel = i
+			}
+		}
+		ed.combo(names, sel, false, func(i int, _ string) {
+			if i >= 0 && MidiModes[i].ID != a.Mode {
+				wasNote := a.Mode == "note"
+				a.Mode = MidiModes[i].ID
+				if wasNote {
+					a.Num = 20 // free for any use in the MIDI standard
+				} else if a.Mode == "note" {
+					a.Num = 60
+				}
+				changed()
+				rebuild()
+			}
+		})
+		note := a.Mode != "cc" && a.Mode != "cctoggle"
+		nums := []string{}
+		for n := 0; n < 128; n++ {
+			if note {
+				nums = append(nums, fmt.Sprintf("%s  (%d)", NoteName(n), n))
+			} else {
+				nums = append(nums, strconv.Itoa(n))
+			}
+		}
+		pick := func(x, w int, items []string, sel int, set func(i int)) {
+			ed.comboAt(x, ed.y, w, items, sel, false, func(i int, _ string) {
+				if i >= 0 {
+					set(i)
+					changed()
+				}
+			})
+		}
+		if note {
+			ed.caption("Note, channel and strength")
+		} else {
+			ed.caption("Control number and channel")
+		}
+		pick(ed.x, 130, nums, clampInt(a.Num, 0, 127), func(i int) { a.Num = i })
+		chans := []string{}
+		for c := 1; c <= 16; c++ {
+			chans = append(chans, fmt.Sprintf("Channel %d", c))
+		}
+		pick(ed.x+138, 120, chans, clampInt(a.Chan, 1, 16)-1, func(i int) { a.Chan = i + 1 })
+		if note {
+			vels := []int{127, 110, 100, 85, 70, 55, 40}
+			vn := []string{"Hardest", "Hard", "Normal", "Medium", "Soft", "Softer", "Softest"}
+			vs := 2
+			for i, v := range vels {
+				if v == a.Vel {
+					vs = i
+				}
+			}
+			pick(ed.x+266, ed.w-266, vn, vs, func(i int) { a.Vel = vels[i] })
+		}
+		ed.y += 44
+		if note {
+			ed.note("Notes use FL Studio's names, so C5 is middle C. Some other apps call the same note C3 or C4.", 2)
+		} else {
+			ed.note("In FL Studio: right-click a knob or switch, choose Link to controller, then press this key.", 2)
+		}
+		ed.note("The deck shows up in music apps as \"Voltage Deck\". Hold and double-tap actions don't run on this kind of key.", 2)
+		if err := midiReady(); err != nil {
+			ed.note(err.Error()+".", 2)
+		}
 
 	case "media":
 		ed.caption("Media key")

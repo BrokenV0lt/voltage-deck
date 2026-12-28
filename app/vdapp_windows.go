@@ -49,6 +49,30 @@ func nowMs() int64 { return time.Since(appStart).Milliseconds() }
 func usable(a *Action) bool { return a != nil && a.Type != "" && a.Type != "none" }
 
 func (a *App) onDeckKey(ev KeyEvent) {
+	// keyboard and MIDI keys skip hold and double-tap: down is down, up is up (even if the page changed meanwhile)
+	if ev.Key < 0 || ev.Key >= NumKeys {
+		return
+	}
+	if !ev.Down && kbHeld.Held(ev.Key) {
+		a.kbUp(ev.Key)
+		return
+	}
+	if !ev.Down && midiHeld[ev.Key] != nil {
+		midiUp(ev.Key)
+		return
+	}
+	if ev.Down {
+		if act := a.curPage().Keys[ev.Key].Action; act != nil && act.Type == "kbd" {
+			a.kbDown(ev.Key, act.Keys)
+			a.flashKey(ev.Key)
+			return
+		}
+		if act := a.curPage().Keys[ev.Key].Action; act != nil && act.Type == "midi" {
+			a.midiDown(ev.Key, act)
+			a.flashKey(ev.Key)
+			return
+		}
+	}
 	gest.HasHold = func(i int) bool { return usable(a.curPage().Keys[i].Hold) }
 	gest.HasDouble = func(i int) bool { return usable(a.curPage().Keys[i].Double) }
 	var fires []Fire
@@ -89,6 +113,8 @@ func (a *App) fireAll(fs []Fire) {
 
 func (a *App) onLinkChanged() {
 	gest.Reset()
+	kbReleaseAll()
+	midiForget()
 	a.refreshBoard()
 	if linkUp() {
 		a.wantDeckKeys()
