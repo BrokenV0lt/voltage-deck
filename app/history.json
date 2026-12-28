@@ -1,5 +1,13 @@
 [
  {
+  "version": "2.5.0",
+  "date": "2026-12-28",
+  "notes": [
+   "Voltage Screen (beta): works over a USB cable too, no Bluetooth needed. Plug it in and it connects by itself",
+   "Voltage Screen (beta): the app can install or update the screen's software over USB, in Settings → Deck → Screen (beta)"
+  ]
+ },
+ {
   "version": "2.4.1",
   "date": "2026-12-27",
   "notes": [

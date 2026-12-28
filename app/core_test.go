@@ -960,6 +960,52 @@ func TestScreen(t *testing.T) {
 	step(w, vsTheme)
 }
 
+func TestScreenWire(t *testing.T) {
+	var p wireParser
+	rnd := uint32(7)
+	next := func() byte { rnd = rnd*1664525 + 1013904223; return byte(rnd >> 24) }
+	var line []byte
+	var want [][]byte
+	for i := 0; i < 3000; i++ {
+		m := make([]byte, vsLen)
+		for j := range m {
+			m[j] = next()
+			if next() < 40 {
+				m[j] = 0xA5
+			}
+		}
+		f := wirePack(m)
+		if next() < 50 {
+			f[2+int(next())%60]++ // damaged
+		} else {
+			want = append(want, m)
+		}
+		line = append(append(line, "boot: hello\n"[:next()%12]...), f...)
+	}
+	var got [][]byte
+	for len(line) > 0 {
+		n := min(int(next())+1, len(line))
+		got = append(got, p.Feed(line[:n])...)
+		line = line[n:]
+	}
+	if len(got) != len(want) {
+		t.Fatal(len(got), len(want))
+	}
+	for i := range got {
+		if !bytes.Equal(got[i], want[i]) {
+			t.Fatal(i)
+		}
+	}
+	if crc16([]byte("123456789")) != 0x29B1 { // the same check as in wire.c
+		t.Fatal("crc")
+	}
+	for _, z := range [][]byte{screenFw, screenBoot} {
+		if _, err := unpack(z); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestScreenThemes(t *testing.T) {
 	seen := map[[3]byte]string{}
 	lum := func(c [3]byte) int { return (int(c[0])*54 + int(c[1])*183 + int(c[2])*19) / 256 }
@@ -1004,7 +1050,7 @@ func TestScreenUpload(t *testing.T) {
 		for ticks := 0; u.Active() && ticks < 100000; {
 			m := u.Next()
 			if m != nil {
-				if n++; loss == 0 || n%loss != 0 {
+				if n = (n*1103515245 + 12345) & 0x7fffffff; loss == 0 || (n>>8)%loss != 0 {
 					in = append(in, m)
 				}
 			}

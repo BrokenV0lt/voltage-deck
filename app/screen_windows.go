@@ -14,14 +14,17 @@ import (
 // The app's connection to a Voltage Screen. Only runs while it's turned on in Settings → Deck → Screen.
 
 var screen struct {
-	mu    sync.Mutex
-	stop  chan struct{} // nil = off
-	poke  chan struct{} // something on show may have changed
-	press chan byte     // a deck key was pressed
-	info  *ScreenInfo   // nil = not connected
-	up    *ScreenUpload // an update on its way (only the connection's goroutine touches what's inside)
-	pct   int
-	note  string // shown while the screen restarts
+	mu      sync.Mutex
+	stop    chan struct{} // nil = off
+	poke    chan struct{} // something on show may have changed
+	press   chan byte     // a deck key was pressed
+	info    *ScreenInfo   // nil = not connected
+	up      *ScreenUpload // an update on its way (only the connection's goroutine touches what's inside)
+	pct     int
+	note    string // shown while the screen restarts
+	wired   bool   // connected over the cable
+	quiet   int    // boards on a cable that don't answer: without the software, or with an old version
+	install int    // over USB: 0 = no, 1 = asked for, 2 = busy
 }
 
 func screenStatus() string {
@@ -30,32 +33,47 @@ func screenStatus() string {
 	switch {
 	case screen.stop == nil:
 		return "Off"
+	case screen.install != 0:
+		return fmt.Sprintf("Installing %d%%. Don't unplug the screen.", screen.pct)
+	case screen.up != nil && screen.up.Active() && screen.wired:
+		return fmt.Sprintf("Updating %d%%. Don't unplug the screen.", screen.pct)
 	case screen.up != nil && screen.up.Active():
 		return fmt.Sprintf("Updating %d%%. Keep the screen near your PC.", screen.pct)
 	case screen.info == nil && screen.note != "":
 		return screen.note
+	case screen.info == nil && screen.quiet > 0:
+		return "Plugged in, but it needs the screen software"
 	case screen.info == nil:
 		return "Looking for the screen…"
-	case screen.info.Battery < 0:
-		return "Connected"
 	}
-	s := fmt.Sprintf("Connected, battery %d%%", screen.info.Battery)
+	how := "Connected over Bluetooth"
+	if screen.wired {
+		how = "Connected over USB"
+	}
+	if screen.info.Battery < 0 {
+		return how
+	}
+	s := fmt.Sprintf("%s, battery %d%%", how, screen.info.Battery)
 	if screen.info.USB {
 		s += ", charging"
 	}
 	return s
 }
 
-// screenUpdateState says what the Update button should offer: "" (nothing connected), "new", "same", "usb" or "busy".
+// screenUpdateState says what the Update button should offer: "" (nothing connected), "new", "same", "usb" (plug it in first),
+// "cable" (plugged in, without software that answers) or "busy".
 func screenUpdateState() (state, have, next string) {
 	fwOnce.Do(func() { fwMajor, fwMinor, fwSize, fwErr = screenFwInfo(screenFw) })
 	next = fmt.Sprintf("%d.%d", fwMajor, fwMinor)
 	screen.mu.Lock()
 	defer screen.mu.Unlock()
-	if screen.up != nil && screen.up.Active() {
+	if screen.install != 0 || (screen.up != nil && screen.up.Active()) {
 		return "busy", "", next
 	}
 	i := screen.info
+	if screen.quiet > 0 && (i == nil || i.TooOld()) {
+		return "cable", "", next
+	}
 	if i == nil || fwErr != nil {
 		return "", "", next
 	}
@@ -162,13 +180,42 @@ func findScreenPath() string {
 	return ""
 }
 
+// screenLink is one open connection, over Bluetooth or the cable.
+type screenLink struct {
+	send  func(m []byte) bool
+	in    chan []byte
+	gone  chan struct{} // closed when the screen went away
+	close func()
+	wired bool
+}
+
+// cable is what's known about boards on USB cables. Only the loop's goroutine changes it, under screen.mu.
+type cableState struct {
+	tries map[string]int       // ports that didn't answer, and how often they were asked
+	last  map[string]time.Time // when
+	quiet int                  // how many of them look like boards without the screen's software
+}
+
 func screenLoop(stop, poke chan struct{}, press chan byte) {
+	cable := &cableState{tries: map[string]int{}, last: map[string]time.Time{}}
 	for {
-		if p := findScreenPath(); p != "" {
-			screenTalk(p, stop, poke, press)
+		if screenInstallWanted() {
+			screenInstall()
+			clear(cable.tries)
+			clear(cable.last)
+		}
+		l := cable.find()
+		if l == nil {
+			if p := findScreenPath(); p != "" {
+				l = openScreenHID(p)
+			}
+		}
+		if l != nil {
+			screenTalk(l, cable, stop, poke, press)
+			l.close()
 			screen.mu.Lock()
 			if screen.stop == stop {
-				screen.info = nil
+				screen.info, screen.wired = nil, false
 				app.later(screenUITick)
 			}
 			screen.mu.Unlock()
@@ -176,26 +223,139 @@ func screenLoop(stop, poke chan struct{}, press chan byte) {
 		select {
 		case <-stop:
 			return
-		case <-time.After(4 * time.Second): // looking opens every HID device, so not too often
+		case <-poke: // maybe an install; otherwise there's nobody to tell
+			if !screenInstallWanted() {
+				time.Sleep(200 * time.Millisecond)
+			}
+		case <-time.After(3 * time.Second): // looking opens every HID device, so not too often
 		}
 	}
 }
 
-// screenTalk runs one connection until the screen goes away or the feature is turned off.
-func screenTalk(path string, stop, poke chan struct{}, press chan byte) {
+// due lists the ports worth asking now: new ones a few times (the screen may still be starting), then rarely.
+func (c *cableState) due(onlyNew bool) []string {
+	ports := screenPorts()
+	quiet := 0
+	for p := range c.tries {
+		found := false
+		for _, q := range ports {
+			found = found || p == q
+		}
+		if !found {
+			delete(c.tries, p)
+			delete(c.last, p)
+		} else if c.tries[p] >= 2 {
+			quiet++
+		}
+	}
+	screen.mu.Lock()
+	changed := screen.quiet != quiet
+	screen.quiet = quiet
+	if quiet > 0 && quiet == len(ports) {
+		screen.note = "" // it had its chance to restart
+	}
+	screen.mu.Unlock()
+	if changed {
+		app.later(screenUITick)
+	}
+	var out []string
+	for _, p := range ports {
+		wait := 2 * time.Second
+		if c.tries[p] >= 3 {
+			wait = time.Minute
+		}
+		if time.Since(c.last[p]) >= wait && !(onlyNew && c.tries[p] >= 3) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// find looks for a screen that answers on a cable.
+func (c *cableState) find() *screenLink {
+	for _, p := range c.due(false) {
+		c.last[p] = time.Now()
+		if l := openScreenCable(p); l != nil {
+			delete(c.tries, p)
+			delete(c.last, p)
+			return l
+		}
+		c.tries[p]++
+	}
+	return nil
+}
+
+// openScreenCable opens a port and returns a link if a Voltage Screen answers on it.
+func openScreenCable(path string) *screenLink {
+	c, err := openCom(path)
+	if err != nil {
+		return nil
+	}
+	l := &screenLink{in: make(chan []byte, 64), gone: make(chan struct{}), wired: true}
+	quit := make(chan struct{})
+	done := make(chan struct{})
+	l.close = func() {
+		close(quit)
+		<-done
+		c.Close()
+	}
+	l.send = func(m []byte) bool { return c.Write(wirePack(m)) == nil }
+	go func() {
+		defer close(done)
+		var ps wireParser
+		for {
+			select {
+			case <-quit:
+				return
+			default:
+			}
+			d, err := c.Read(100 * time.Millisecond)
+			if err != nil {
+				close(l.gone)
+				return
+			}
+			for _, m := range ps.Feed(d) {
+				select {
+				case l.in <- m:
+				case <-quit:
+					return
+				}
+			}
+		}
+	}()
+	for try := 0; try < 3; try++ {
+		if !l.send(vsMsg(vsPing)) {
+			break
+		}
+		select {
+		case m := <-l.in:
+			if m[0] == vsInfo {
+				l.in <- m // the session wants to see it too
+				return l
+			}
+		case <-l.gone:
+			try = 3
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
+	l.close()
+	return nil
+}
+
+func openScreenHID(path string) *screenLink {
 	const rw = 0x80000000 | 0x40000000
 	rd := call(pCreateFileW, wptr(path), rw, 0x1|0x2, 0, 3, 0, 0)
 	if rd == ^uintptr(0) {
-		return
+		return nil
 	}
 	wr := call(pCreateFileW, wptr(path), rw, 0x1|0x2, 0, 3, 0, 0)
 	if wr == ^uintptr(0) {
 		call(pCloseHandle, rd)
-		return
+		return nil
 	}
-	in, gone := make(chan []byte, 16), make(chan struct{})
+	l := &screenLink{in: make(chan []byte, 16), gone: make(chan struct{})}
 	go func() {
-		defer close(gone)
+		defer close(l.gone)
 		buf := make([]byte, vsLen+1)
 		for {
 			var n uint32
@@ -203,21 +363,97 @@ func screenTalk(path string, stop, poke chan struct{}, press chan byte) {
 				return
 			}
 			select {
-			case in <- append([]byte(nil), buf[1:n]...):
+			case l.in <- append([]byte(nil), buf[1:n]...):
 			default:
 			}
 		}
 	}()
-	defer func() {
+	l.close = func() {
 		call(pCancelIoEx, rd, 0)
 		call(pCloseHandle, rd)
 		call(pCloseHandle, wr)
-	}()
-	send := func(m []byte) bool {
+	}
+	l.send = func(m []byte) bool {
 		pkt := append([]byte{vsReport}, m...)
 		var n uint32
 		return call(pWriteFile, wr, uintptr(unsafe.Pointer(&pkt[0])), uintptr(len(pkt)), uintptr(unsafe.Pointer(&n)), 0) != 0
 	}
+	return l
+}
+
+func screenInstallWanted() bool {
+	screen.mu.Lock()
+	defer screen.mu.Unlock()
+	return screen.install == 1
+}
+
+// screenInstall puts the software on the one board on a cable, with the chip's own loader.
+func screenInstall() {
+	fail := func(t string) {
+		screen.mu.Lock()
+		screen.install = 0
+		screen.mu.Unlock()
+		app.toast(t, true)
+		app.later(screenUITick)
+	}
+	ports := screenPorts()
+	if len(ports) != 1 {
+		if len(ports) == 0 {
+			fail("No screen found on USB. Use a cable that carries data, not a charge-only one.")
+		} else {
+			fail("There's more than one board like this plugged in. Leave only the screen connected.")
+		}
+		return
+	}
+	screen.mu.Lock()
+	screen.install, screen.pct = 2, 0
+	screen.mu.Unlock()
+	app.later(screenUITick)
+	c, err := openCom(ports[0])
+	if err == nil {
+		err = InstallScreenUSB(c, func(p int) {
+			screen.mu.Lock()
+			tell := p != screen.pct
+			screen.pct = p
+			screen.mu.Unlock()
+			if tell {
+				app.later(screenUITick)
+			}
+		})
+		c.Close()
+	}
+	if err != nil {
+		fail(upperFirst(err.Error()) + ".")
+		return
+	}
+	screen.mu.Lock()
+	screen.install, screen.note = 0, "Installed. The screen is starting…"
+	screen.mu.Unlock()
+	app.toast("The screen's software is installed. It starts by itself.", false)
+	app.later(screenUITick)
+	time.Sleep(2 * time.Second)
+}
+
+func upperFirst(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToUpper(s[:1]) + strings.TrimSuffix(s[1:], ".")
+}
+
+// screenStartInstall installs over USB.
+func screenStartInstall() {
+	screen.mu.Lock()
+	screen.install, screen.pct = 1, 0
+	screen.mu.Unlock()
+	screenPoke()
+	screenUITick()
+}
+
+// screenTalk runs one connection until the screen goes away or the feature is turned off.
+func screenTalk(l *screenLink, cable *cableState, stop, poke chan struct{}, press chan byte) {
+	send, in, gone := l.send, l.in, l.gone
+	heard := time.Now()
 	sent := screenSent{}
 	var todo [][]byte
 	known := false // it answered, so we know which software it has
@@ -312,6 +548,9 @@ func screenTalk(path string, stop, poke chan struct{}, press chan byte) {
 			}
 			continue
 		}
+		if u == nil && begun != nil && begun.Done && l.wired {
+			return // it restarts, and a cable doesn't show that by itself
+		}
 		if next != nil {
 			more = go_
 		}
@@ -327,6 +566,9 @@ func screenTalk(path string, stop, poke chan struct{}, press chan byte) {
 				todo = todo[1:]
 			}
 		case <-poke:
+			if screenInstallWanted() {
+				return
+			}
 			look()
 		case <-second.C:
 			if u != nil {
@@ -342,6 +584,12 @@ func screenTalk(path string, stop, poke chan struct{}, press chan byte) {
 			}
 		case <-ping.C:
 			if u == nil {
+				if l.wired && time.Since(heard) > 12*time.Second {
+					return // the port is there but the screen isn't talking: it restarted, or it's off
+				}
+				if !l.wired && len(cable.due(true)) > 0 {
+					return // something was plugged in: the cable goes first
+				}
 				ok = send(vsMsg(vsPing))
 			}
 		case k := <-press:
@@ -371,11 +619,12 @@ func screenTalk(path string, stop, poke chan struct{}, press chan byte) {
 					progress(u)
 				}
 			case vsInfo:
+				heard = time.Now()
 				i := parseScreenInfo(m)
 				screen.mu.Lock()
 				first := screen.info == nil
 				if screen.stop == stop {
-					screen.info, screen.note = i, ""
+					screen.info, screen.note, screen.wired = i, "", l.wired
 				}
 				screen.mu.Unlock()
 				if first {
@@ -402,6 +651,7 @@ var screenUI struct {
 	box     uintptr
 	shows   string
 	rebuild func()
+	ask     bool // "Install over USB" was clicked once
 }
 
 func screenUITick() {
@@ -421,7 +671,7 @@ func screenUITick() {
 func settingsScreen(ed *Editor, ws *Settings, rebuild func()) {
 	ed.toggleAt("Use a Voltage Screen", ed.x, ed.y, 300, ws.Screen, func(on bool) { ws.Screen = on; rebuild() })
 	ed.y += 40
-	ed.note("A small Bluetooth touch screen that shows what each key does. Tap to press a key, swipe to change pages. It runs on a Waveshare ESP32-S3-Touch-LCD-1.69.", 2)
+	ed.note("A small touch screen that shows what each key does, over Bluetooth or a USB cable. Tap to press a key, swipe to change pages. It runs on a Waveshare ESP32-S3-Touch-LCD-1.69.", 2)
 	if !ws.Screen {
 		return
 	}
@@ -437,16 +687,25 @@ func settingsScreen(ed *Editor, ws *Settings, rebuild func()) {
 	switch st {
 	case "new":
 		ed.buttonAt("Update to "+next, ed.x, ed.y, 150, 34, "primary", screenStartUpdate)
-		ed.noteAt("It has version "+have+". Takes a few minutes over Bluetooth.", ed.x+164, ed.y+9, ed.w-164)
+		ed.noteAt("It has version "+have+". Quick over USB, a few minutes over Bluetooth.", ed.x+164, ed.y+9, ed.w-164)
 	case "same":
 		ed.buttonAt("Install again", ed.x, ed.y, 130, 34, "normal", screenStartUpdate)
 		ed.noteAt("Up to date (version "+have+").", ed.x+144, ed.y+9, ed.w-144)
 	case "usb":
-		ed.noteAt("This screen has the first software. Install the new one once over USB; after that it updates here.", ed.x, ed.y+2, ed.w)
+		ed.noteAt("This screen has very old software. Plug it in with a USB cable to update it.", ed.x, ed.y+2, ed.w)
+	case "cable":
+		if screenUI.ask {
+			ed.buttonAt("Yes, install", ed.x, ed.y, 120, 34, "primary", func() { screenUI.ask = false; screenStartInstall() })
+			ed.buttonAt("Not now", ed.x+128, ed.y, 90, 34, "ghost", func() { screenUI.ask = false; rebuild() })
+			ed.noteAt("This replaces whatever is on the board that's plugged in.", ed.x+232, ed.y+9, ed.w-232)
+		} else {
+			ed.buttonAt("Install "+next+" over USB", ed.x, ed.y, 180, 34, "primary", func() { screenUI.ask = true; rebuild() })
+			ed.noteAt("Takes about a minute. Your pairing and colors stay.", ed.x+194, ed.y+9, ed.w-194)
+		}
 	case "busy":
 		ed.noteAt("The screen restarts by itself when it's done.", ed.x, ed.y+2, ed.w)
 	default:
-		ed.noteAt("First time: Windows Settings → Bluetooth → Add device → Bluetooth → Voltage Screen.", ed.x, ed.y+2, ed.w)
+		ed.noteAt("Plug it in with a USB data cable, or pair it: Windows Settings → Bluetooth → Add device.", ed.x, ed.y+2, ed.w)
 	}
 	ed.y += 48
 	ed.caption("Brightness")

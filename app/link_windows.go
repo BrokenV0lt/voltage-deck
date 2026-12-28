@@ -40,6 +40,11 @@ func hidPaths() []string {
 		return nil
 	}
 	call(pHidD_GetHidGuid, uintptr(unsafe.Pointer(&g)))
+	return interfacePaths(g)
+}
+
+// interfacePaths lists the paths of the connected devices of one kind.
+func interfacePaths(g GUID) []string {
 	set := call(pSetupDiGetClassDevsW, uintptr(unsafe.Pointer(&g)), 0, 0, 0x2|0x10)
 	if set == 0 || set == ^uintptr(0) {
 		return nil

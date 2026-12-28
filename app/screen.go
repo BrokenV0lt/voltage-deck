@@ -396,7 +396,10 @@ func (u *ScreenUpload) Tick() {
 		return
 	}
 	u.silent = 0
-	if u.resent++; u.resent > 5 || !u.begun || u.ended {
+	if u.resent++; u.ended && u.resent <= 2 {
+		u.ended = false // maybe the last message got lost: say it again
+		return
+	} else if u.resent > 5 || !u.begun || u.ended {
 		u.Err = "The screen stopped answering. It still has its old software. Keep it near your PC and try again."
 		return
 	}
