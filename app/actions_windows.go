@@ -143,6 +143,14 @@ func typeText(s string, enter bool) {
 }
 
 func pressMedia(code string) {
+	if code == "VOL_UP" || code == "VOL_DOWN" {
+		pressVolume(code)
+		return
+	}
+	sendMediaKey(code)
+}
+
+func sendMediaKey(code string) {
 	if v, ok := mediaVK[code]; ok {
 		sendInputs([]INPUT{keyInput(v, false)})
 		time.Sleep(20 * time.Millisecond)

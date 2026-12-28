@@ -804,3 +804,50 @@ func TestIsDeckProduct(t *testing.T) {
 		}
 	}
 }
+
+func TestStepVolumes(t *testing.T) {
+	v, top := stepVolumes([]float32{1, 0.5}, false)
+	if top < 0.949 || top > 0.951 || v[1] < 0.474 || v[1] > 0.476 {
+		t.Fatalf("down: %v %v", v, top)
+	}
+	for i := 0; i < 60; i++ {
+		v, top = stepVolumes(v, false)
+	}
+	if top != volFloor || v[1] <= 0 {
+		t.Fatalf("floor: %v %v", v, top)
+	}
+	for i := 0; i < 60; i++ {
+		v, top = stepVolumes(v, true)
+	}
+	if top != 1 || v[0] < 0.999 || v[1] < 0.49 || v[1] > 0.51 {
+		t.Fatalf("balance lost: %v %v", v, top)
+	}
+	if v, _ := stepVolumes(nil, true); len(v) != 0 {
+		t.Fatal("empty")
+	}
+	if v, _ := stepVolumes([]float32{0}, true); v[0] != 0 {
+		t.Fatal("silent app must stay silent")
+	}
+}
+
+func TestArctisVolume(t *testing.T) {
+	r := make([]byte, 64)
+	r[0], r[1], r[3] = 6, 0x20, 20
+	if v, ok := arctisLevel(r); !ok || v != 20 {
+		t.Fatal("status not read")
+	}
+	for _, bad := range [][]byte{nil, {6, 0x20}, {7, 0x25, 1, 1}, {6, 0xB0, 0, 5}, {6, 0x20, 0, 57}} {
+		if _, ok := arctisLevel(bad); ok {
+			t.Fatalf("accepted %v", bad)
+		}
+	}
+	for v := byte(0); v <= arctisQuiet; v++ {
+		u, d := arctisNext(v, true), arctisNext(v, false)
+		if u > v || v-u > arctisStep || d < v || d-v > arctisStep || d > arctisQuiet {
+			t.Fatalf("jump at %d: up %d down %d", v, u, d)
+		}
+	}
+	if arctisPercent(0) != 100 || arctisPercent(56) != 0 || arctisPercent(28) != 50 {
+		t.Fatal("percent")
+	}
+}

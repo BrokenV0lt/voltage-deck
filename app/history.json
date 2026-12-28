@@ -1,5 +1,14 @@
 [
  {
+  "version": "2.1.2",
+  "date": "2026-12-27",
+  "notes": [
+   "Volume keys now follow your sound output. With a SteelSeries Arctis Nova Pro Wireless they turn the headset itself, like its dial. With any other output they turn the Windows volume",
+   "Fix: on other headsets that hold Windows at 100%, Volume up and Volume down did nothing. They now turn your running apps up and down together",
+   "The app shows what it's turning, and the new level, each time you press a volume key"
+  ]
+ },
+ {
   "version": "2.1.0",
   "date": "2026-12-21",
   "notes": [

@@ -639,7 +639,7 @@ func actionFields(ed *Editor, a *Action, changed func(), rebuild func(), topLeve
 				changed()
 			}
 		})
-		ed.note("Controls Windows volume and whatever is playing (Spotify, YouTube…).", 1)
+		ed.note("Volume, or whatever is playing. Previous and next need a playlist.", 1)
 
 	case "launch":
 		ed.caption("App, shortcut or file")

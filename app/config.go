@@ -16,7 +16,7 @@ import (
 const AppName = "Voltage Deck"
 
 // AppVersion is bumped for every release; the update checker compares against it.
-var AppVersion = "2.1.0"
+var AppVersion = "2.1.2"
 
 // UpdateURL points at the release channel (a GitHub "releases/latest" API URL or a small JSON file:
 // {"version":"1.2.0","url":"https://.../Voltage Deck.exe","notes":"...","sha256":"..."}).
@@ -127,6 +127,7 @@ type Settings struct {
 	// Twitch (beta): the Client ID of the user's own app at dev.twitch.tv, and the sign-in encrypted with DPAPI.
 	TwitchClientID string `json:"twitchClientId,omitempty"`
 	SoundOutput    string `json:"soundOutput,omitempty"` // sound board output device name ("" = Windows default)
+	FixedVolume    string `json:"fixedVolume,omitempty"` // output device that holds Windows at 100%, so volume keys turn the apps instead
 	IconApplied    string `json:"iconApplied,omitempty"` // which app version last put the custom icon on the shortcuts
 	TwitchAuth     string `json:"twitchAuth,omitempty"`
 	// BoardPicks remembers "this board is…" choices, keyed by the board's unique ID (from boot_out.txt).
