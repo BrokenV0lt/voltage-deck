@@ -42,6 +42,8 @@ var (
 	gest      Gestures
 	gestTimer *time.Timer
 	appStart  = time.Now()
+	downAt    [NumKeys]int64  // when each key went down, on the app's clock
+	downMs    [NumKeys]uint32 // and on the deck's
 )
 
 func nowMs() int64 { return time.Since(appStart).Milliseconds() }
@@ -84,13 +86,36 @@ func (a *App) onDeckKey(ev KeyEvent) {
 	gest.HasHold = func(i int) bool { return usable(a.curPage().Keys[i].Hold) }
 	gest.HasDouble = func(i int) bool { return usable(a.curPage().Keys[i].Double) }
 	var fires []Fire
+	// the deck's own clock says how long the key was down, also when the PC was busy and got to it late
+	now := nowMs()
 	if ev.Down {
-		fires = gest.Down(ev.Key, nowMs())
+		downAt[ev.Key], downMs[ev.Key] = now, ev.Ms
+		fires = gest.Down(ev.Key, now)
 	} else {
-		fires = gest.Up(ev.Key, nowMs())
+		if held := int64(ev.Ms - downMs[ev.Key]); ev.Ms != 0 && held < 60000 && downAt[ev.Key]+held > now {
+			now = downAt[ev.Key] + held
+		}
+		fires = gest.Up(ev.Key, now)
 	}
 	a.fireAll(fires)
 	a.scheduleGestures()
+}
+
+// onScreenTap handles a finger on the touch screen. The screen tells taps from holds itself; double-taps are told apart here.
+func (a *App) onScreenTap(i int, held bool) {
+	k := a.curPage().Keys[i]
+	switch {
+	case held && k.usesGesture(GestureHold):
+		a.pressKeyGesture(i, GestureHold)
+	case held || !k.usesGesture(GestureDouble):
+		a.pressKey(i)
+	default:
+		gest.HasHold = func(int) bool { return false }
+		gest.HasDouble = func(int) bool { return true }
+		now := nowMs()
+		a.fireAll(append(gest.Down(i, now), gest.Up(i, now)...))
+		a.scheduleGestures()
+	}
 }
 
 func (a *App) scheduleGestures() {

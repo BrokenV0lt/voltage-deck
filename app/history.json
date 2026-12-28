@@ -1,5 +1,15 @@
 [
  {
+  "version": "2.5.1",
+  "date": "2026-12-28",
+  "notes": [
+   "Fix: a Hold or Double tap action wasn't kept unless you also clicked Save. Now OK saves it",
+   "Fix: renaming a profile broke the keys that switch to it. They now follow the new name",
+   "Fix: holding a key could count as a tap when the PC was busy",
+   "Voltage Screen (beta): hold and double-tap now work on the touch screen too. Update the screen in Settings → Deck → Screen (beta)"
+  ]
+ },
+ {
   "version": "2.5.0",
   "date": "2026-12-28",
   "notes": [

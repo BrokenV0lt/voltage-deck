@@ -62,6 +62,7 @@ const (
 type screenKey struct {
 	RGB   [3]byte
 	Label string
+	Hold  bool // it does something when held
 }
 
 type screenPage struct {
@@ -152,6 +153,18 @@ func ScreenColorsFrom(s *Settings, app ScreenColors) ScreenColors {
 	return c
 }
 
+// usesGesture says whether holding (or double-tapping) the key does something of its own. Keyboard and MIDI keys never do.
+func (k *Key) usesGesture(g Gesture) bool {
+	if k == nil || k.Action != nil && (k.Action.Type == "kbd" || k.Action.Type == "midi") {
+		return false
+	}
+	a := k.Hold
+	if g == GestureDouble {
+		a = k.Double
+	}
+	return a != nil && a.Type != "" && a.Type != "none"
+}
+
 // MakeScreenView describes a profile's pages. live is each key's OBS light on the open page.
 func MakeScreenView(p *Profile, page int, s *Settings, colors ScreenColors, live [NumKeys]KeyLive, deck bool, pc string) ScreenView {
 	v := ScreenView{Page: page, Colors: colors, Bright: s.ScreenBright, Flip: s.ScreenFlip, Remember: !s.ScreenAnyPC, PC: cutText(pc, vsNameLen)}
@@ -164,7 +177,7 @@ func MakeScreenView(p *Profile, page int, s *Settings, colors ScreenColors, live
 	for n, pg := range p.Pages {
 		sp := screenPage{Name: cutText(pg.Name, vsNameLen)}
 		for i, k := range pg.Keys {
-			sp.Keys[i] = screenKey{rgbBytes(k.Color), cutText(k.Label, vsLabelLen)}
+			sp.Keys[i] = screenKey{rgbBytes(k.Color), cutText(k.Label, vsLabelLen), k.usesGesture(GestureHold)}
 			if k.Label == "" && k.Action != nil && k.Action.Type != "none" {
 				sp.Keys[i].Label = cutText(Summary(k.Action), vsLabelLen)
 			}
@@ -214,6 +227,7 @@ func pageMessages(v ScreenView, n int) [][]byte {
 			k, at := pg.Keys[i+j], 3+j*(3+vsLabelLen)
 			copy(m[at:], k.RGB[:])
 			copy(m[at+3:at+3+vsLabelLen], k.Label)
+			m[60] |= boolByte(k.Hold) << j
 		}
 		out = append(out, m)
 	}

@@ -599,12 +599,12 @@ func screenTalk(l *screenLink, cable *cableState, stop, poke chan struct{}, pres
 		case m := <-in:
 			switch m[0] {
 			case vsTap:
-				if k, pg := int(m[1]), int(m[2]); k < NumKeys && !old {
+				if k, pg, held := int(m[1]), int(m[2]), m[3] == 1; k < NumKeys && !old {
 					app.later(func() {
 						if pg != app.page && pg < len(app.prof().Pages) { // tapped right after a swipe
 							app.gotoPage(fmt.Sprint(pg + 1))
 						}
-						app.pressKey(k)
+						app.onScreenTap(k, held)
 					})
 				}
 			case vsGoto:

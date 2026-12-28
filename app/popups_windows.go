@@ -223,9 +223,18 @@ func renameProfile() {
 		if n == "" {
 			return false
 		}
+		old := app.prof().Name
+		if !strings.EqualFold(n, old) {
+			n = uniqueProfileName(n)
+		}
 		app.prof().Name = n
+		RenameProfileLinks(app.cfg.Profiles, old, n)
+		if app.dirty && app.draft != nil {
+			RenameProfileLinks([]*Profile{{Pages: []*Page{{Keys: []*Key{app.draft}}}}}, old, n)
+		}
 		app.save()
 		refreshProfileCombo()
+		app.rebuildEditor()
 		updateJumpList()
 		call(pInvalidateRect, app.hwnd, 0, 0)
 		return true

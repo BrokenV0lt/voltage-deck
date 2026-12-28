@@ -1231,3 +1231,26 @@ func TestArctisVolume(t *testing.T) {
 		t.Fatal("percent")
 	}
 }
+
+func TestRenameProfileLinks(t *testing.T) {
+	c := DefaultConfig()
+	k := c.Profiles[0].Pages[0].Keys[11]
+	k.Hold = &Action{Type: "profile", To: "Work PC"}
+	k.Double = &Action{Type: "multi", Steps: []*Action{{Type: "profile", To: "work pc"}, {Type: "text", Text: "Work PC"}}}
+	RenameProfileLinks(c.Profiles, "Work PC", "Office")
+	if k.Hold.To != "Office" || k.Double.Steps[0].To != "Office" || k.Double.Steps[1].Text != "Work PC" {
+		t.Fatal("links not renamed")
+	}
+}
+
+func TestScreenKnowsHoldKeys(t *testing.T) {
+	c := DefaultConfig()
+	ks := c.Profiles[0].Pages[0].Keys
+	ks[11].Hold = &Action{Type: "profile", To: "x"}
+	ks[10].Hold = &Action{Type: "profile", To: "x"}
+	ks[10].Action = &Action{Type: "kbd", Keys: []string{"A"}}
+	v := MakeScreenView(c.Profiles[0], 0, &c.Settings, ScreenColors{}, [NumKeys]KeyLive{}, true, "PC")
+	if m := pageMessages(v, 0); m[4][60] != 4 || m[1][60] != 0 || len(m[4]) != vsLen {
+		t.Fatal("hold bits", m[4][60], m[1][60])
+	}
+}

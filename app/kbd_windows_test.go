@@ -119,3 +119,28 @@ func TestRemapKeysReachWindows(t *testing.T) {
 		}
 	}
 }
+
+// Holding a key on the deck runs its hold action, not its tap, also when Windows was too busy to look in time.
+func TestDeckHold(t *testing.T) {
+	app = &App{cfg: DefaultConfig(), uiCalls: map[uintptr]func(){}, jobs: make(chan func(), 8)}
+	app.cfg.Settings.FlashKeys = false
+	k := app.curPage().Keys[11]
+	k.Action, k.Hold = &Action{Type: "sound_stop"}, &Action{Type: "profile", To: "PC"}
+	gest.Reset()
+	for i, c := range []struct {
+		ms   uint32
+		want Gesture
+	}{{100, GestureTap}, {900, GestureHold}, {200, GestureTap}} {
+		at := uint32(1000 + 5000*i)
+		app.onDeckKey(KeyEvent{Key: 11, Down: true, Ms: at})
+		app.onDeckKey(KeyEvent{Key: 11, Down: false, Ms: at + c.ms}) // both arrive at once
+		got := GestureTap
+		if gest.k[11].holdFired {
+			got = GestureHold
+		}
+		if len(app.jobs) != 1 || got != c.want {
+			t.Fatal(c.ms, "ms:", len(app.jobs), got)
+		}
+		<-app.jobs
+	}
+}

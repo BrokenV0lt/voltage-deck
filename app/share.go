@@ -67,6 +67,17 @@ func eachAction(p *Profile, f func(where string, a *Action)) {
 	}
 }
 
+// RenameProfileLinks keeps "Switch profile" keys working when the profile they point to gets a new name.
+func RenameProfileLinks(ps []*Profile, old, name string) {
+	for _, p := range ps {
+		eachAction(p, func(_ string, a *Action) {
+			if a.Type == "profile" && strings.EqualFold(a.To, old) {
+				a.To = name
+			}
+		})
+	}
+}
+
 // RiskDetails lists, in plain words, what a profile's keys could do to a PC (programs, files, websites, posts).
 func RiskDetails(p *Profile) []string {
 	out := []string{}

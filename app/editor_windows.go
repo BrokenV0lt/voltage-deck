@@ -1133,7 +1133,16 @@ func gestureLabel(name string, a *Action) string {
 
 func gestureButton(ed *Editor, name string, x, w int, k *Key, g Gesture, changed, rebuild func()) {
 	ed.buttonAt(gestureLabel(name, k.ActionFor(g)), x, ed.y, w, 32, "normal", func() {
-		editGesture(k, g, changed, rebuild)
+		was := app.dirty
+		editGesture(k, g, changed, func() {
+			if was {
+				app.toast("Click Save to keep this and your other changes to the key.", false)
+			} else if app.dirty { // nothing else is unsaved: OK is enough
+				app.saveDraft()
+				app.toast(fmt.Sprintf("Saved K%d.", app.edK+1), false)
+			}
+			rebuild()
+		})
 	})
 }
 
