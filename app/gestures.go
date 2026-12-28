@@ -33,6 +33,8 @@ type keyTrack struct {
 	tapPending bool // released once, waiting to see if a second press comes
 	tapAt      int64
 	second     bool // this press is the second of a double-tap
+	hold, dbl  bool // what the key could do when it was pressed; a press that switches pages must not
+	// pick up the new page's hold or double-tap on the way up
 }
 
 // Gestures tracks all keys. HasHold and HasDouble say which keys use those actions right now.
@@ -52,6 +54,7 @@ func (g *Gestures) Down(i int, now int64) []Fire {
 	t := &g.k[i]
 	hold, dbl := g.has(g.HasHold, i), g.has(g.HasDouble, i)
 	t.down, t.downAt, t.holdFired = true, now, false
+	t.hold, t.dbl = hold, dbl
 	if t.tapPending && dbl && now-t.tapAt <= DoubleMs {
 		t.tapPending, t.second = false, true
 		return []Fire{{i, GestureDouble}}
@@ -75,7 +78,7 @@ func (g *Gestures) Up(i int, now int64) []Fire {
 	}
 	t := &g.k[i]
 	t.down = false
-	hold, dbl := g.has(g.HasHold, i), g.has(g.HasDouble, i)
+	hold, dbl := t.hold, t.dbl
 	if t.holdFired || t.second || (!hold && !dbl) {
 		t.second = false
 		return nil
@@ -96,7 +99,7 @@ func (g *Gestures) Tick(now int64) []Fire {
 	var out []Fire
 	for i := range g.k {
 		t := &g.k[i]
-		if t.down && !t.holdFired && !t.second && g.has(g.HasHold, i) && now-t.downAt >= HoldMs {
+		if t.down && !t.holdFired && !t.second && t.hold && now-t.downAt >= HoldMs {
 			t.holdFired = true
 			out = append(out, Fire{i, GestureHold})
 		}
@@ -118,7 +121,7 @@ func (g *Gestures) NextDeadline() int64 {
 	}
 	for i := range g.k {
 		t := &g.k[i]
-		if t.down && !t.holdFired && !t.second && g.has(g.HasHold, i) {
+		if t.down && !t.holdFired && !t.second && t.hold {
 			take(t.downAt + HoldMs)
 		}
 		if t.tapPending {

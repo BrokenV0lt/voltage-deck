@@ -1,5 +1,12 @@
 [
  {
+  "version": "2.1.3",
+  "date": "2026-12-27",
+  "notes": [
+   "Fix: a key that switches pages could jump straight back when you let go. It happened when the same key on the new page had a Hold or Double-tap action. One press now counts once"
+  ]
+ },
+ {
   "version": "2.1.2",
   "date": "2026-12-27",
   "notes": [

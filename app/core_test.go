@@ -731,6 +731,26 @@ func TestGestures(t *testing.T) {
 	eq(g.Down(3, 12200), Fire{3, GestureDouble})
 	eq(g.Tick(12200 + HoldMs + 10)) // the second press of a double never turns into a hold
 	eq(g.Up(3, 13000))
+	// a plain key that switches to a page where the same key has hold or double: the press is already spent
+	for _, m := range []map[int]bool{hold, dbl} {
+		g.Reset()
+		eq(g.Down(4, 20000), Fire{4, GestureTap})
+		m[4] = true // the page changed while the finger is still down
+		if d := g.NextDeadline(); d != 0 {
+			t.Fatalf("spent press still waiting: %d", d)
+		}
+		eq(g.Tick(20000 + HoldMs + 1))
+		eq(g.Up(4, 20600))
+		eq(g.Tick(30000))
+		delete(m, 4)
+	}
+	// and the other way: a hold key whose page changes to a plain key still fires its tap once
+	g.Reset()
+	eq(g.Down(1, 40000))
+	hold[1] = false
+	eq(g.Up(1, 40100), Fire{1, GestureTap})
+	hold[1] = true
+	g.Reset()
 	// release without press, bad keys
 	eq(g.Up(5, 1))
 	eq(g.Down(-1, 1))
