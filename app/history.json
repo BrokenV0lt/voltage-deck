@@ -1,5 +1,12 @@
 [
  {
+  "version": "2.4.1",
+  "date": "2026-12-27",
+  "notes": [
+   "Voltage Screen (beta): fix for \"Connected\" flashing on the screen after a swipe, and keys no longer light up when a swipe starts. Update the screen in Settings → Deck → Screen (beta)"
+  ]
+ },
+ {
   "version": "2.4.0",
   "date": "2026-12-27",
   "notes": [

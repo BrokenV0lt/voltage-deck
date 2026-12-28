@@ -17,7 +17,7 @@ import (
 const AppName = "Voltage Deck"
 
 // AppVersion is bumped for every release; the update checker compares against it.
-var AppVersion = "2.4.0"
+var AppVersion = "2.4.1"
 
 // UpdateURL points at the release channel (a GitHub "releases/latest" API URL or a small JSON file:
 // {"version":"1.2.0","url":"https://.../Voltage Deck.exe","notes":"...","sha256":"..."}).
