@@ -21,6 +21,8 @@ var wall struct {
 	brush   uintptr // a pattern brush of bmp, for text labels on the panels
 	glass   bool    // panels are see-through (drawn into bmp)
 	on      bool
+	ink     uintptr // the header text color that reads best on the picture
+	inkSoft uintptr
 }
 
 // wallPreview is the Settings window's copy of the settings while it's open, so changes show right away.
@@ -62,12 +64,29 @@ func ensureWall(w, h int32) bool {
 		freeWall()
 		return false
 	}
-	key := fmt.Sprint(s.Wallpaper, s.WallFit, s.WallDim, s.WallSolid, w, h, cBg, cPanel, cKey, app.scale)
+	key := fmt.Sprint(s.Wallpaper, s.WallFit, s.WallDim, s.WallSolid, w, h, cBg, cPanel, cKey, app.scale, app.view)
 	if key == wall.key && wall.bmp != 0 {
 		return true
 	}
 	freeWall()
 	img := RenderWallpaper(src, int(w), int(h), s.WallFit, s.WallDim, rgbaOf(cBg))
+	// the header sits right on the picture, so its text goes light or dark to suit it
+	var sum [3]float64
+	n := 0.0
+	for y := 0; y < min(int(S(72)), int(h)); y += 4 {
+		for x := 0; x < min(int(S(480)), int(w)); x += 4 {
+			for c := range sum {
+				sum[c] += float64(img.Pix[y*img.Stride+x*4+c])
+			}
+			n++
+		}
+	}
+	avg := rgb(byte(sum[0]/n), byte(sum[1]/n), byte(sum[2]/n))
+	wall.ink, wall.inkSoft = cText, cSteel
+	if contrast(cText, avg) < 4.5 {
+		wall.ink = readableOn(avg)
+		wall.inkSoft = mix(wall.ink, avg, 0.25)
+	}
 	glass := !s.WallSolid
 	if glass {
 		soft := Blurred(img, 24)
@@ -76,11 +95,13 @@ func ensureWall(w, h int32) bool {
 			pa, ka = 0.82, 0.75
 		}
 		rect := func(r RECT) image.Rectangle { return image.Rect(int(r.Left), int(r.Top), int(r.Right), int(r.Bottom)) }
-		GlassRect(img, soft, rect(R(leftX, panelY, leftW, panelH)), int(S(18)/2), rgbaOf(cPanel), pa)
-		GlassRect(img, soft, rect(R(rightX, panelY, rightW, panelH)), int(S(18)/2), rgbaOf(cPanel), pa)
-		for i := 0; i < NumKeys; i++ {
-			r := R(gridX+(i%4)*(keySize+keyGap), gridY+(i/4)*(keySize+keyGap), keySize, keySize)
-			GlassRect(img, nil, rect(r), int(S(16)/2), rgbaOf(cKey), ka)
+		for _, r := range panelRects() {
+			GlassRect(img, soft, rect(r), int(S(panelRad)/2), rgbaOf(cPanel), pa)
+		}
+		if app.view == viewDeck { // the Remap view draws solid keys, there are a lot of them
+			for i := 0; i < NumKeys; i++ {
+				GlassRect(img, nil, rect(deckKeyRect(i)), int(S(keyRad)/2), rgbaOf(cKey), ka)
+			}
 		}
 	}
 	wall.bmp = dibFromRGBA(img)
@@ -171,7 +192,7 @@ func drawWallPreview(p painter, r RECT) {
 	s := wallSettings()
 	src := wallSource(s.Wallpaper)
 	if src == nil {
-		p.round(r, S(12), cPanel2, cPanel2, 1)
+		p.round(r, S(28), cPanel2, cPanel2, 1)
 		p.text("No picture yet", r, app.fBody, cDim, DT_SINGLELINE|DT_VCENTER|DT_CENTER)
 		return
 	}
@@ -183,11 +204,22 @@ func drawWallPreview(p painter, r RECT) {
 		if themeIsLight {
 			a = 0.82
 		}
-		GlassRect(img, soft, image.Rect(w*5/100, h*45/100, w*60/100, h*93/100), 6, rgbaOf(cPanel), a)
-		GlassRect(img, soft, image.Rect(w*63/100, h*45/100, w*95/100, h*93/100), 6, rgbaOf(cPanel), a)
+		GlassRect(img, soft, image.Rect(w*5/100, h*45/100, w*60/100, h*93/100), int(S(10)), rgbaOf(cPanel), a)
+		GlassRect(img, soft, image.Rect(w*63/100, h*45/100, w*95/100, h*93/100), int(S(10)), rgbaOf(cPanel), a)
 	} else {
-		GlassRect(img, nil, image.Rect(w*5/100, h*45/100, w*60/100, h*93/100), 6, rgbaOf(cPanel), 1)
-		GlassRect(img, nil, image.Rect(w*63/100, h*45/100, w*95/100, h*93/100), 6, rgbaOf(cPanel), 1)
+		GlassRect(img, nil, image.Rect(w*5/100, h*45/100, w*60/100, h*93/100), int(S(10)), rgbaOf(cPanel), 1)
+		GlassRect(img, nil, image.Rect(w*63/100, h*45/100, w*95/100, h*93/100), int(S(10)), rgbaOf(cPanel), 1)
+	}
+	bg := rgbaOf(cPanel)
+	for y := 0; y < h; y++ { // round the picture's corners
+		for x := 0; x < w; x++ {
+			if c := roundCoverage(float64(x)+0.5, float64(y)+0.5, float64(w), float64(h), float64(S(16))); c < 1 {
+				i := y*img.Stride + x*4
+				for n, v := range [3]uint8{bg.R, bg.G, bg.B} {
+					img.Pix[i+n] = uint8(float64(img.Pix[i+n])*c + float64(v)*(1-c))
+				}
+			}
+		}
 	}
 	dib := dibFromRGBA(img)
 	if dib == 0 {

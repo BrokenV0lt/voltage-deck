@@ -23,6 +23,7 @@ var settingsTabs = []string{"Appearance", "Deck", "Shortcuts", "General", "Strea
 var settingsSubs = map[string][]string{
 	"Appearance": {"Mode", "Colors", "Wallpaper", "App icon"},
 	"System":     {"Overview", "Updates", "Backups"},
+	"Deck":       {"Deck", "Screen (beta)", "Screen colors"},
 	"Streaming":  {"OBS", "Twitch (beta)", "Sounds"},
 }
 
@@ -100,7 +101,13 @@ func openSettings(tab string) {
 				settingsMode(ed, &ws, rebuild)
 			}
 		case "Deck":
-			settingsDeck(ed, &ws)
+			if sub[tab] == "Screen (beta)" {
+				settingsScreen(ed, &ws, rebuild)
+			} else if sub[tab] == "Screen colors" {
+				settingsScreenColors(ed, &ws, rebuild)
+			} else {
+				settingsDeck(ed, &ws)
+			}
 		case "Shortcuts":
 			settingsShortcuts(ed, &ws, func() { rebuildPopup(build) })
 		case "General":
@@ -391,18 +398,18 @@ func deckStatusText() string {
 	switch snap.State {
 	case DeckReady:
 		if linkUp() {
-			return "● Connected and ready (Voltage firmware " + linkInfo().Version() + ")"
+			return "Connected and ready (Voltage firmware " + linkInfo().Version() + ")"
 		}
 		if snap.Hidden {
-			return "● Connected and ready (drive hidden)"
+			return "Connected and ready (drive hidden)"
 		}
-		return "● Connected and ready — drive visible until it restarts"
+		return "Connected and ready — drive visible until it restarts"
 	case DeckNeedsSetup:
-		return "● Connected — needs a one-time setup"
+		return "Connected — needs a one-time setup"
 	case DeckInstallMode:
-		return "● Board in setup mode — install CircuitPython"
+		return "Board in setup mode — install CircuitPython"
 	}
-	return "○ Not connected"
+	return "Not connected"
 }
 
 // ---------- General ----------
@@ -563,7 +570,7 @@ func replaceConfig(c *Config) {
 // ---------- OBS ----------
 
 func settingsOBS(ed *Editor, ws *Settings, rebuild func()) {
-	ed.note("Your keys already work with OBS through hotkeys — the Streaming profile uses Ctrl+Shift+F1…F12, which you set up in OBS → Settings → Hotkeys. Nothing else is needed.", 3)
+	ed.note("Your keys already work with OBS through hotkeys. The Streaming profile uses Ctrl+Shift+F1…F12, which you set up in OBS → Settings → Hotkeys. Nothing else is needed.", 3)
 	ed.y += 6
 	ed.caption("Optional: direct OBS control")
 	ed.note("Lets keys switch scenes, mute, record and go live without hotkeys, using OBS's built-in WebSocket server. Leave it off if you don't need it.", 3)
@@ -718,7 +725,7 @@ func openWelcome() {
 var shortcutMsg string
 
 func settingsShortcuts(ed *Editor, ws *Settings, rebuild func()) {
-	ed.note("Keyboard shortcuts for switching pages from anywhere, even in a game. None are set — click Record and press the keys you want (use Ctrl, Alt, Shift or Win with a key).", 3)
+	ed.note("Keyboard shortcuts for switching pages from anywhere, even in a game. Click Record, then press Ctrl, Alt, Shift or Win with another key.", 3)
 	ed.create("STATIC", shortcutMsg, SS_LEFT, 0, ed.x, ed.y, ed.w, 20, nil)
 	shortcutMsg = ""
 	ed.y += 26
@@ -729,8 +736,8 @@ func settingsShortcuts(ed *Editor, ws *Settings, rebuild func()) {
 		if cur == "" {
 			cur = "Not set"
 		}
-		box := ed.create("STATIC", cur, SS_LEFT|0x200|0x1, 0, ed.x+176, ed.y, 190, 30, nil)
-		call(pSendMessageW, box, WM_SETFONT, app.fMono, 1)
+		box := ed.create("STATIC", cur, SS_LEFT|0x200|0x1, 0, ed.x+186, ed.y+2, 170, 26, nil)
+		ed.addField(ed.x+176, ed.y, 190, 30, box)
 		boxStatics[box] = true
 		var rec uintptr
 		rec = ed.buttonAt("Record", ed.x+376, ed.y, 82, 30, "normal", func() {
@@ -762,7 +769,7 @@ func settingsIcon(ed *Editor, ws *Settings, rebuild func()) {
 	left := ed.x
 	// live preview on the right
 	px := ed.x + 400
-	ed.create("STATIC", "PREVIEW", SS_LEFT, 0, px, ed.y, 140, 18, nil)
+	ed.create("STATIC", "Preview", SS_LEFT, 0, px, ed.y, 140, 18, nil)
 	pv := func(size, x, y, box int) {
 		h := ed.buttonAt("", x, y, box, box, "preview", nil)
 		previewImages[h] = RenderIcon(*ic, int(S(size)))
@@ -839,7 +846,7 @@ func settingsSystem(ed *Editor, ws *Settings) {
 	desc := "No board connected"
 	if app.deckState == DeckMissing && app.cfg.Settings.LastBoard != nil {
 		b = app.cfg.Settings.LastBoard.Info(ws.BoardPicks)
-		ed.note("Not connected right now — showing the last board this app saw.", 1)
+		ed.note("Not connected right now. This is the last board the app saw.", 1)
 	}
 	if b.Model.Name != "" {
 		parts := []string{b.Model.Name, b.Model.Chip}
@@ -937,6 +944,6 @@ func settingsSounds(ed *Editor, ws *Settings) {
 	ed.note("Sound keys play here unless a key picks its own output. Choose a virtual audio cable (for example VB-Audio Cable) to send clips to OBS or Discord without hearing them twice; add that cable as an Audio Input in OBS.", 3)
 	ed.caption("Make a sound board")
 	ed.note("Page ··· → New sound board page lets you pick up to 11 clips at once. Each becomes a key, and K12 stops all sounds.", 2)
-	ed.buttonAt("■ Stop all sounds", ed.x, ed.y, 170, 32, "normal", func() { go stopEverySound() })
+	ed.buttonAt("Stop all sounds", ed.x, ed.y, 170, 32, "normal", func() { go stopEverySound() })
 	ed.y += 44
 }

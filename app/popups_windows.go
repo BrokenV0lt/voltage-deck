@@ -91,6 +91,9 @@ func popupProc(hwnd uintptr, msg uint32, wp, lp uintptr) uintptr {
 		var r RECT
 		call(pGetClientRect, hwnd, uintptr(unsafe.Pointer(&r)))
 		call(pFillRect, wp, uintptr(unsafe.Pointer(&r)), app.bPanel)
+		if app.popup != nil && app.popup.hwnd == hwnd {
+			app.popup.ed.paintFields(painter{wp})
+		}
 		return 1
 	case WM_COMMAND:
 		if h := app.handlers[loword(wp)]; h != nil && lp != 0 {

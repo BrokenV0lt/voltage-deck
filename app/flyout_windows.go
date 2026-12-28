@@ -182,10 +182,10 @@ func paintFlyout(hwnd uintptr) {
 	flyPrev, flyNext = RECT{}, RECT{}
 	if len(pages) > 1 {
 		flyPrev, flyNext = R(flyW-flyPad-72, 10, 34, 32), R(flyW-flyPad-34, 10, 34, 32)
-		p.round(flyPrev, S(8), cPanel2, cPanel2, 1)
-		p.round(flyNext, S(8), cPanel2, cPanel2, 1)
-		p.text("‹", flyPrev, app.fHead, cText, DT_SINGLELINE|DT_VCENTER|DT_CENTER)
-		p.text("›", flyNext, app.fHead, cText, DT_SINGLELINE|DT_VCENTER|DT_CENTER)
+		p.round(flyPrev, S(32), cPanel2, cPanel2, 1)
+		p.round(flyNext, S(32), cPanel2, cPanel2, 1)
+		p.glyph("‹", flyPrev, int(S(18)), cText)
+		p.glyph("›", flyNext, int(S(18)), cText)
 	}
 
 	flyShown = [2]int{app.cfg.ActiveProfile, app.page}
@@ -194,9 +194,9 @@ func paintFlyout(hwnd uintptr) {
 		r := R(flyPad+(i%4)*(flyCell+flyGap), flyHead+(i/4)*(flyCell+flyGap), flyCell, flyCell)
 		flyKeys[i] = r
 		k := pg.Keys[i]
-		p.round(r, S(12), cKey, cLine, 1)
+		p.round(r, S(32), cKey, cKey, 0)
 		if lc, ok := liveLight(i); ok {
-			p.dot(r.Right-S(9), r.Top+S(9), S(4), lc)
+			p.dot(r.Right-S(12), r.Top+S(12), S(4), lc)
 		}
 		col := keyColorShown(k.Color)
 		lbl, lc := k.Label, cText
@@ -210,7 +210,7 @@ func paintFlyout(hwnd uintptr) {
 		} else {
 			p.text(lbl, RECT{r.Left + S(4), r.Top + S(8), r.Right - S(4), r.Top + S(62)}, app.fCaption, lc, DT_CENTER|DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS)
 		}
-		p.round(RECT{r.Left + S(20), r.Bottom - S(9), r.Right - S(20), r.Bottom - S(6)}, S(3), col, col, 1)
+		p.round(RECT{r.Left + S(24), r.Bottom - S(11), r.Right - S(24), r.Bottom - S(8)}, S(3), col, col, 0)
 	}
 
 	// footer
@@ -218,13 +218,13 @@ func paintFlyout(hwnd uintptr) {
 	p.fill(R(flyPad, fy, flyW-flyPad*2, 1), cLine)
 	hint := "Click a key to run it"
 	if len(app.cfg.Profiles) > 0 && app.deckState == DeckMissing {
-		hint = "Deck not connected · keys still work here"
+		hint = "Deck not connected. Keys still work here."
 	}
 	p.text(hint, R(flyPad, fy+6, 220, flyFoot-10), app.fSmall, cDim, DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS)
 	open := "Open " + strings.TrimSpace(AppName)
-	ow := p.width(open, app.fSmall) + S(20)
+	ow := p.width(open, app.fSmall) + S(28)
 	flyOpen = RECT{S(flyW-flyPad) - ow, S(fy + 8), S(flyW - flyPad), S(fy + flyFoot - 8)}
-	p.round(flyOpen, S(8), cPanel2, cPanel2, 1)
+	p.round(flyOpen, S(28), cPanel2, cPanel2, 1)
 	p.text(open, flyOpen, app.fSmall, cText, DT_SINGLELINE|DT_VCENTER|DT_CENTER)
 
 	call(pBitBlt, hdc, 0, 0, uintptr(cr.Right), uintptr(cr.Bottom), mdc, 0, 0, 0x00CC0020)

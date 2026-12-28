@@ -1,5 +1,16 @@
 [
  {
+  "version": "2.4.0",
+  "date": "2026-12-27",
+  "notes": [
+   "New Remap tab: click a deck key, then click what it should be on a picture of a keyboard. Any key, Ctrl/Shift/Alt/Win with it, and volume keys. It stays down while you hold it, like a real keyboard",
+   "Smoother, rounder look: circles and corners no longer have jagged edges, text boxes and menus are rounded to match, and the wording is tidier",
+   "Fix: dragging a key onto another to swap them did nothing",
+   "Fix: the deck name was hard to read in light mode with a dark wallpaper",
+   "Voltage Screen (beta): support for a small wireless touch screen that shows your key names. Its colors can follow the app or be its own, and the app updates its software over Bluetooth. Off unless you turn it on in Settings → Deck → Screen"
+  ]
+ },
+ {
   "version": "2.3.0",
   "date": "2026-12-27",
   "notes": [

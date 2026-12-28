@@ -2,8 +2,10 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"crypto/sha1"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"image"
@@ -894,6 +896,212 @@ func TestMidi(t *testing.T) {
 			}
 			seen[k.Action.Num] = true
 		}
+	}
+}
+
+func TestScreen(t *testing.T) {
+	c := DefaultConfig()
+	c.Normalize()
+	p, st := c.Profiles[0], &c.Settings
+	p.Pages[0].Keys[0].Label = "ÄÖÜÄÖÜÄÖÜ" // 18 bytes: cut to whole characters
+	p.Pages[0].Keys[1].Label = ""
+	p.Pages[0].Keys[2].Action = &Action{Type: "obs_mute"}
+	var live [NumKeys]KeyLive
+	live[2] = LiveAlert
+	look := ScreenColors{Main: [3]byte{255, 42, 77}}
+	v := MakeScreenView(p, 0, st, ScreenColorsFrom(st, look), live, true, "PC")
+	k := v.Pages[0].Keys
+	if k[0].Label != "ÄÖÜÄÖÜÄÖ" || k[1].Label == "" || v.Lit != 4 || v.Flags != vsDeck|vsMuted || v.Bright != 80 || v.Colors != look || !v.Remember || len(v.Pages) != len(p.Pages) {
+		t.Fatalf("%+v", v)
+	}
+	st.ScreenOwn, st.ScreenOneColor = true, true
+	if c := ScreenColorsFrom(st, look); c.Main != [3]byte{0x9b, 0x5c, 0xff} || !c.One {
+		t.Fatal(c)
+	}
+	// the open page comes first and is shown before the others are sent
+	sent := screenSent{}
+	all := sent.missing(v)
+	if len(all) != 2+5+3+5*(len(v.Pages)-1) || all[0][0] != vsTheme || all[2][0] != vsPage || all[7][0] != vsShow || all[8][0] != vsState {
+		t.Fatal(len(all))
+	}
+	for _, m := range all {
+		if len(m) != vsLen {
+			t.Fatal("length")
+		}
+		sent.mark(m)
+	}
+	if m := all[3]; m[0] != vsLabels || m[1] != 0 || m[2] != 0 || string(m[6:22]) != "ÄÖÜÄÖÜÄÖ" {
+		t.Fatalf("% x", m)
+	}
+	step := func(v ScreenView, want ...byte) {
+		t.Helper()
+		got := []byte{}
+		for _, m := range sent.missing(v) {
+			got = append(got, m[0])
+			sent.mark(m)
+		}
+		if string(got) != string(want) || len(sent.missing(v)) != 0 {
+			t.Fatalf("% x, want % x", got, want)
+		}
+	}
+	step(v)
+	w := v
+	w.Lit = 0
+	step(w, vsState)
+	w.Pages = append([]screenPage(nil), v.Pages...)
+	w.Pages[0].Keys[11].Label = "X"
+	step(w, vsLabels, vsShow) // the open page: drawn again
+	w.Pages = append([]screenPage(nil), w.Pages...)
+	w.Pages[1].Keys[4].Label = "Y"
+	step(w, vsLabels) // another page: only remembered
+	w.Page = 1
+	step(w, vsShow, vsState) // changing pages is two small messages
+	w.Colors.Bg[0]++
+	step(w, vsTheme)
+}
+
+func TestScreenThemes(t *testing.T) {
+	seen := map[[3]byte]string{}
+	lum := func(c [3]byte) int { return (int(c[0])*54 + int(c[1])*183 + int(c[2])*19) / 256 }
+	for _, p := range ThemePresets {
+		for _, mode := range []string{"dark", "tinted-dark", "light", "tinted-light"} {
+			c := ScreenThemeColors(p, mode)
+			if d := lum(c.Text) - lum(c.Key); d < 110 && d > -110 {
+				t.Errorf("%s %s: text %v on %v", p.Preset, mode, c.Text, c.Key)
+			}
+			if mode == "dark" { // each theme has a background of its own
+				if o := seen[c.Bg]; o != "" {
+					t.Errorf("%s and %s have the same background", o, p.Preset)
+				}
+				seen[c.Bg] = p.Preset
+			}
+		}
+	}
+	own := Theme{Accent: "#112233", Bg: "#445566", Panel: "#223344", Text: "#ffffff"}
+	if c := ScreenThemeColors(own, "dark"); c.Bg != [3]byte{0x44, 0x55, 0x66} {
+		t.Error("hand-picked colors are kept")
+	}
+}
+
+func TestScreenUpload(t *testing.T) {
+	major, minor, size, err := screenFwInfo(screenFw)
+	if err != nil || major != 0 || minor < 2 || size < 200000 || len(screenFw) > 1<<24 {
+		t.Fatal(major, minor, size, err)
+	}
+	// a pretend screen that loses pieces now and then
+	run := func(loss int, dead int) (*ScreenUpload, []byte) {
+		u := NewScreenUpload(screenFw, size)
+		var got []byte
+		var in [][]byte
+		n, asked := 0, -1
+		answer := func(st byte) {
+			u.Ack([]byte{vsUpdAck, byte(len(got)), byte(len(got) >> 8), byte(len(got) >> 16), st, 0})
+		}
+		if b := u.Begin(); binary.LittleEndian.Uint32(b[1:]) != uint32(len(screenFw)) || u.Next() != nil {
+			t.Fatal("begin")
+		}
+		answer(vsUOK)
+		for ticks := 0; u.Active() && ticks < 100000; {
+			m := u.Next()
+			if m != nil {
+				if n++; loss == 0 || n%loss != 0 {
+					in = append(in, m)
+				}
+			}
+			if dead > 0 && len(got) > dead {
+				in = nil
+			}
+			if m == nil && len(in) == 0 {
+				u.Tick()
+				ticks++
+			}
+			if len(in) > 0 && (m == nil || len(in) > 5) {
+				q := in[0]
+				in = in[1:]
+				if q[0] == vsUpdEnd {
+					if !bytes.Equal(got, screenFw) {
+						t.Fatal("wrong bytes")
+					}
+					answer(vsUDone)
+					continue
+				}
+				at := int(q[1]) | int(q[2])<<8 | int(q[3])<<16
+				if at != len(got) {
+					if asked != len(got) {
+						asked = len(got)
+						answer(vsUAgain)
+					}
+					continue
+				}
+				got = append(got, q[4:4+min(vsUpdChunk, len(screenFw)-at)]...)
+				if at/vsUpdChunk%8 == 7 || len(got) == len(screenFw) {
+					answer(vsUOK)
+				}
+			}
+		}
+		return u, got
+	}
+	for _, loss := range []int{0, 50, 7} {
+		if u, _ := run(loss, 0); !u.Done || u.Percent() != 100 {
+			t.Fatal(loss, u.Err, u.Percent())
+		}
+	}
+	if u, _ := run(0, 100000); u.Done || u.Err == "" {
+		t.Fatal("a silent screen must end the update")
+	}
+	u := NewScreenUpload(screenFw, size)
+	u.Ack([]byte{vsUpdAck, 0, 0, 0, vsUBattery})
+	if u.Active() || u.Next() != nil {
+		t.Fatal("refused")
+	}
+}
+
+func TestRemap(t *testing.T) {
+	seen := map[string]bool{}
+	for i, c := range KeyboardCaps {
+		if seen[c.ID] || c.X < 0 || c.X+c.W > kbWidth+1e-9 || c.Y+c.H > kbHeight+1e-9 {
+			t.Fatalf("%+v", c)
+		}
+		seen[c.ID] = true
+		for _, d := range KeyboardCaps[:i] {
+			if c.X < d.X+d.W-1e-9 && d.X < c.X+c.W-1e-9 && c.Y < d.Y+d.H-1e-9 && d.Y < c.Y+c.H-1e-9 {
+				t.Fatalf("%s covers %s", c.ID, d.ID)
+			}
+		}
+		a := RemapAction(c.ID, nil)
+		if id, mods := RemapOf(a); id != c.ID || len(mods) != 0 || RemapText(a) == "" {
+			t.Fatalf("%s: %q %v", c.ID, id, mods)
+		}
+		if e := StandaloneEntry(&Key{Action: a}); e.Type != vdKeyKeyboard && e.Type != vdKeyConsumer { // works with the app closed too
+			t.Fatalf("%s: %+v", c.ID, e)
+		}
+	}
+	if len(KeyboardCaps) != 108 {
+		t.Fatal(len(KeyboardCaps))
+	}
+	a := RemapAction("C", []string{"SHIFT", "CTRL"})
+	if RemapText(a) != "Ctrl + Shift + C" || remapLabel(a) != "CTRL+SHIFT" {
+		t.Fatal(RemapText(a), remapLabel(a))
+	}
+	if b := RemapAction("CTRL", []string{"SHIFT"}); len(b.Keys) != 1 || RemapText(b) != "Ctrl" {
+		t.Fatal(b.Keys)
+	}
+	if id, _ := RemapOf(&Action{Type: "hotkey", Keys: []string{"A"}}); id != "" {
+		t.Fatal("a key combo is not a remap")
+	}
+	k := &Key{Label: "START", Icon: "mic", Action: hk("CTRL", "F1"), Hold: hk("A")}
+	ApplyRemap(k, RemapAction("LBRACKET", nil))
+	if k.Label != "[" || k.Icon != "" || k.Hold != nil {
+		t.Fatalf("%+v", k)
+	}
+	ApplyRemap(k, RemapAction("SPACE", nil))
+	if k.Label != "SPACE" {
+		t.Fatal(k.Label)
+	}
+	k.Label = "JUMP" // a name the user chose stays
+	ApplyRemap(k, RemapAction("X", nil))
+	if k.Label != "JUMP" {
+		t.Fatal(k.Label)
 	}
 }
 

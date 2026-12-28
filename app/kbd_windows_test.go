@@ -89,3 +89,33 @@ func TestMidiKeys(t *testing.T) {
 		t.Fatal("2.0 has no MIDI")
 	}
 }
+
+// Every key on the Remap tab's keyboard is one Windows knows, and goes down and up.
+func TestRemapKeysReachWindows(t *testing.T) {
+	for _, c := range KeyboardCaps {
+		a := RemapAction(c.ID, nil)
+		if a.Type == "media" {
+			if mediaVK[a.Code] == 0 {
+				t.Fatal(c.ID)
+			}
+			continue
+		}
+		in, ok := keyByName(c.ID, false)
+		if !ok || in.Ki.Vk == 0 {
+			t.Fatal(c.ID)
+		}
+		switch c.ID {
+		case "WIN", "RWIN", "MENU", "PRINTSCREEN", "CAPSLOCK", "NUMLOCK", "SCROLLLOCK", "ALT", "RALT":
+			continue // these do something on the test machine
+		}
+		sendInputs([]INPUT{in})
+		time.Sleep(4 * time.Millisecond)
+		down := keyHeld(uintptr(in.Ki.Vk))
+		up, _ := keyByName(c.ID, true)
+		sendInputs([]INPUT{up})
+		time.Sleep(4 * time.Millisecond)
+		if !down || keyHeld(uintptr(in.Ki.Vk)) {
+			t.Fatalf("%s: down %v, then still %v", c.ID, down, keyHeld(uintptr(in.Ki.Vk)))
+		}
+	}
+}

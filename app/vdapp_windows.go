@@ -53,6 +53,14 @@ func (a *App) onDeckKey(ev KeyEvent) {
 	if ev.Key < 0 || ev.Key >= NumKeys {
 		return
 	}
+	if a.pickedOnDeck(ev) {
+		if !ev.Down { // it may have gone down before this tab was opened
+			a.kbUp(ev.Key)
+			midiUp(ev.Key)
+			gest.Up(ev.Key, nowMs())
+		}
+		return
+	}
 	if !ev.Down && kbHeld.Held(ev.Key) {
 		a.kbUp(ev.Key)
 		return

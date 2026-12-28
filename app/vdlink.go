@@ -125,7 +125,7 @@ var hidKeyCodes = func() map[string]byte {
 		"PAGEDOWN": 0x4E, "RIGHT": 0x4F, "LEFT": 0x50, "DOWN": 0x51, "UP": 0x52, "MENU": 0x65,
 		"NUM0": 0x62, "NUM1": 0x59, "NUM2": 0x5A, "NUM3": 0x5B, "NUM4": 0x5C, "NUM5": 0x5D, "NUM6": 0x5E,
 		"NUM7": 0x5F, "NUM8": 0x60, "NUM9": 0x61, "NUMPLUS": 0x57, "NUMMINUS": 0x56, "NUMSTAR": 0x55,
-		"NUMSLASH": 0x54, "NUMENTER": 0x58, "NUMPERIOD": 0x63, "0": 0x27}
+		"NUMSLASH": 0x54, "NUMENTER": 0x58, "NUMLOCK": 0x53, "NUMPERIOD": 0x63, "0": 0x27}
 	for i := 0; i < 26; i++ {
 		m[string(rune('A'+i))] = byte(0x04 + i)
 	}

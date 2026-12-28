@@ -42,6 +42,24 @@ var vkByName = func() map[string]uint16 {
 	return m
 }()
 
+// right-hand modifiers and keypad keys that only remaps use (kept apart so key recording's names stay unique)
+var vkOnlyRemap = map[string]uint16{"RCTRL": 0xA3, "RSHIFT": 0xA1, "RALT": 0xA5, "RWIN": 0x5C, "NUMLOCK": 0x90, "NUMENTER": 0x0D}
+
+// keyByName makes the press or release of a named key.
+func keyByName(name string, up bool) (INPUT, bool) {
+	name = strings.ToUpper(name)
+	if v, ok := vkByName[name]; ok {
+		return keyInput(v, up), true
+	}
+	v, ok := vkOnlyRemap[name]
+	if !ok {
+		return INPUT{}, false
+	}
+	in := keyInput(v, up)
+	in.Ki.Flags |= KEYEVENTF_EXTENDEDKEY // tells Windows it's the right-hand or keypad one
+	return in, true
+}
+
 var nameByVK = func() map[uint16]string {
 	m := map[uint16]string{}
 	for k, v := range vkByName {
@@ -90,24 +108,16 @@ func waitModifiersUp() {
 }
 
 func pressCombo(keys []string) {
-	var vks []uint16
-	for _, k := range keys {
-		if v, ok := vkByName[strings.ToUpper(k)]; ok {
-			vks = append(vks, v)
-		}
-	}
-	if len(vks) == 0 {
+	downs := keyInputs(keys, false)
+	if len(downs) == 0 {
 		return
-	}
-	downs := []INPUT{}
-	for _, v := range vks {
-		downs = append(downs, keyInput(v, false))
 	}
 	sendInputs(downs)
 	time.Sleep(60 * time.Millisecond) // long enough for apps that poll key state (OBS)
 	ups := []INPUT{}
-	for i := len(vks) - 1; i >= 0; i-- {
-		ups = append(ups, keyInput(vks[i], true))
+	for i := len(downs) - 1; i >= 0; i-- {
+		downs[i].Ki.Flags |= KEYEVENTF_KEYUP
+		ups = append(ups, downs[i])
 	}
 	sendInputs(ups)
 }
@@ -122,8 +132,8 @@ var (
 func keyInputs(names []string, up bool) []INPUT {
 	var ins []INPUT
 	for _, k := range names {
-		if v, ok := vkByName[strings.ToUpper(k)]; ok {
-			ins = append(ins, keyInput(v, up))
+		if in, ok := keyByName(k, up); ok {
+			ins = append(ins, in)
 		}
 	}
 	return ins
@@ -133,7 +143,7 @@ func keyInputs(names []string, up bool) []INPUT {
 func (a *App) kbDown(i int, keys []string) {
 	down := kbHeld.Press(i, keys)
 	sendInputs(keyInputs(down, false))
-	if n := len(down); n > 0 && indexOf(Modifiers, down[n-1]) < 0 {
+	if n := len(down); n > 0 && !isModifier(down[n-1]) {
 		kbRepeat++
 		a.repeatKey(down[n-1], kbRepeat, 500*time.Millisecond)
 	}

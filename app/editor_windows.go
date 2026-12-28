@@ -55,10 +55,9 @@ func drawButton(d *DRAWITEMSTRUCT) {
 	case "swatch": // a round color dot; ringed when chosen
 		cx, cy := (r.Left+r.Right)/2, (r.Top+r.Bottom)/2
 		rad := (r.Right - r.Left) / 2
-		if b.text == "" {
+		if b.text == "" && r.Right-r.Left <= r.Bottom-r.Top+S(4) {
 			if b.on {
-				p.dot(cx, cy, rad, cText)
-				p.dot(cx, cy, rad-S(2), parentBG(d.HwndItem))
+				p.ring(RECT{cx - rad, cy - rad, cx + rad, cy + rad}, 2*rad, cText, int(S(2)))
 				p.dot(cx, cy, rad-S(4), b.color)
 			} else {
 				p.dot(cx, cy, rad-S(2), b.color)
@@ -74,25 +73,44 @@ func drawButton(d *DRAWITEMSTRUCT) {
 		if b.on {
 			border = cText
 		}
+	case "step": // one line of the setup checklist: a round mark, then the words
+		if b.icon == "now" {
+			p.round(r, S(fieldRad), cPanel2, cPanel2, 0)
+		}
+		m := RECT{r.Left + S(10), (r.Top+r.Bottom)/2 - S(10), r.Left + S(30), (r.Top+r.Bottom)/2 + S(10)}
+		tc, f := cSteel, app.fBody
+		switch b.icon {
+		case "done":
+			p.round(m, S(20), cAcc, cAcc, 0)
+			p.glyph("✓", m, int(S(16)), cOnAcc)
+		case "now":
+			p.ring(m, S(20), cAccInk, int(S(2)))
+			p.dot((m.Left+m.Right)/2, (m.Top+m.Bottom)/2, S(5), cAccInk)
+			tc, f = cText, app.fTitle
+		default:
+			p.ring(m, S(20), cDim, int(S(2)))
+		}
+		p.text(b.text, RECT{r.Left + S(42), r.Top, r.Right, r.Bottom}, f, tc, DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS)
+		return
 	case "swatchadd":
 		cx, cy := (r.Left+r.Right)/2, (r.Top+r.Bottom)/2
 		p.dot(cx, cy, (r.Right-r.Left)/2-S(2), cPanel2)
-		p.text("+", r, app.fBody, cSteel, DT_SINGLELINE|DT_VCENTER|DT_CENTER)
+		p.glyph("+", r, int(S(16)), cText)
 		return
 	case "switch": // a setting: its name, then an on/off switch on the right
 		p.text(b.text, RECT{r.Left, r.Top, r.Right - S(56), r.Bottom}, app.fBody, cText, DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS)
 		sw := RECT{r.Right - S(44), (r.Top+r.Bottom)/2 - S(11), r.Right - S(2), (r.Top+r.Bottom)/2 + S(11)}
 		if b.on {
-			p.round(sw, S(22), cAcc, cAcc, 1)
+			p.round(sw, S(22), cAcc, cAcc, 0)
 			p.dot(sw.Right-S(11), (sw.Top+sw.Bottom)/2, S(7), cOnAcc)
 		} else {
-			p.round(sw, S(22), cPanel2, cLine, 1)
+			p.round(sw, S(22), mix(cPanel2, cText, 0.10), 0, 0)
 			p.dot(sw.Left+S(11), (sw.Top+sw.Bottom)/2, S(7), cSteel)
 		}
 		return
 	case "seg": // a section tab inside a Settings tab
 		if b.on {
-			p.round(r, S(8), cPanel2, cPanel2, 1)
+			p.round(r, r.Bottom-r.Top, cPanel2, cPanel2, 0)
 			p.text(b.text, r, app.fBody, cText, DT_SINGLELINE|DT_VCENTER|DT_CENTER)
 		} else {
 			p.text(b.text, r, app.fBody, cSteel, DT_SINGLELINE|DT_VCENTER|DT_CENTER)
@@ -100,6 +118,9 @@ func drawButton(d *DRAWITEMSTRUCT) {
 		return
 	case "wallprev": // Settings → Appearance → Wallpaper preview
 		drawWallPreview(p, r)
+		return
+	case "scrprev": // Settings → Deck → Screen colors
+		drawScreenPreview(p, r)
 		return
 	case "quiet": // a ghost button with nothing to do right now
 		p.text(b.text, r, app.fBody, cDim, DT_SINGLELINE|DT_VCENTER|DT_CENTER)
@@ -115,14 +136,14 @@ func drawButton(d *DRAWITEMSTRUCT) {
 			border = cAccInk
 		}
 	case "mode": // appearance mode card: a small picture of the mode
-		p.round(r, S(12), cPanel2, cPanel2, 1)
+		p.round(r, S(32), cPanel2, cPanel2, 0)
 		if b.on {
-			p.round(r, S(12), cPanel2, cAccInk, 2)
+			p.round(r, S(32), cPanel2, cAccInk, int(S(2)))
 		}
 		th := RECT{r.Left + S(8), r.Top + S(8), r.Right - S(8), r.Bottom - S(30)}
-		p.round(th, S(8), b.color, b.color, 1)
-		p.round(RECT{th.Left + S(8), th.Top + S(8), th.Left + (th.Right-th.Left)*6/10, th.Top + S(15)}, S(6), b.color2, b.color2, 1)
-		p.round(RECT{th.Left + S(8), th.Bottom - S(26), th.Left + S(28), th.Bottom - S(6)}, S(6), b.color3, b.color3, 1)
+		p.round(th, S(20), b.color, b.color, 0)
+		p.round(RECT{th.Left + S(8), th.Top + S(8), th.Left + (th.Right-th.Left)*6/10, th.Top + S(15)}, S(7), b.color2, b.color2, 0)
+		p.round(RECT{th.Left + S(8), th.Bottom - S(26), th.Left + S(28), th.Bottom - S(6)}, S(12), b.color3, b.color3, 0)
 		tc := cSteel
 		if b.on {
 			tc = cText
@@ -131,14 +152,14 @@ func drawButton(d *DRAWITEMSTRUCT) {
 		return
 	case "ghost": // text-only button (menus, quiet actions)
 		if pressed {
-			p.round(r, S(8), cPanel2, cPanel2, 1)
+			p.round(r, r.Bottom-r.Top, cPanel2, cPanel2, 0)
 		}
-		p.text(b.text, r, app.fBody, cSteel, DT_SINGLELINE|DT_VCENTER|DT_CENTER)
+		p.label(b.text, r, app.fBody, cSteel)
 		return
 	case "icon": // key icon picker cell
-		p.round(r, S(8), cInput, cInput, 1)
+		p.round(r, S(28), cInput, cInput, 0)
 		if b.on {
-			p.round(r, S(8), cInput, cAccInk, 2)
+			p.round(r, S(28), cInput, cAccInk, int(S(2)))
 		}
 		if ic, ok := FindKeyIcon(b.icon); ok {
 			sz := int(S(20))
@@ -149,10 +170,21 @@ func drawButton(d *DRAWITEMSTRUCT) {
 		return
 	}
 	if pressed {
-		r.Top += S(1)
-		r.Left += S(1)
+		fill = mix(fill, cText, 0.12)
+		if border != cAccInk {
+			border = fill
+		}
 	}
-	p.round(r, S(8), fill, border, 2)
+	// buttons are pills; long rows and tall ones get the same corners as text fields
+	rad := r.Bottom - r.Top
+	if rad > S(44) || r.Right-r.Left > S(260) {
+		rad = S(fieldRad)
+	}
+	bw := 0
+	if border != fill {
+		bw = int(S(2))
+	}
+	p.round(r, rad, fill, border, bw)
 	switch b.style {
 	case "swatch":
 		if b.text != "" {
@@ -160,15 +192,19 @@ func drawButton(d *DRAWITEMSTRUCT) {
 		}
 	case "nav":
 		if b.on {
-			p.round(RECT{r.Left + S(4), r.Top + S(10), r.Left + S(7), r.Bottom - S(10)}, S(3), cAccInk, cAccInk, 1)
+			p.round(RECT{r.Left + S(9), r.Top + S(10), r.Left + S(12), r.Bottom - S(10)}, S(3), cAccInk, cAccInk, 0)
 		}
-		p.text(b.text, RECT{r.Left + S(16), r.Top, r.Right, r.Bottom}, app.fBody, txt, DT_SINGLELINE|DT_VCENTER)
+		p.text(b.text, RECT{r.Left + S(20), r.Top, r.Right, r.Bottom}, app.fBody, txt, DT_SINGLELINE|DT_VCENTER)
 	case "chip":
-		p.dot(r.Left+S(16), (r.Top+r.Bottom)/2, S(7), b.color)
-		p.dot(r.Left+S(30), (r.Top+r.Bottom)/2, S(7), b.color2)
-		p.text(b.text, RECT{r.Left + S(44), r.Top, r.Right - S(4), r.Bottom}, app.fSmall, txt, DT_SINGLELINE|DT_VCENTER)
+		p.dot(r.Left+S(18), (r.Top+r.Bottom)/2, S(7), b.color)
+		p.dot(r.Left+S(34), (r.Top+r.Bottom)/2, S(7), b.color2)
+		p.text(b.text, RECT{r.Left + S(48), r.Top, r.Right - S(6), r.Bottom}, app.fSmall, txt, DT_SINGLELINE|DT_VCENTER)
 	default:
-		p.text(b.text, r, app.fBody, txt, DT_SINGLELINE|DT_VCENTER|DT_CENTER)
+		f := app.fBody
+		if b.style == "primary" || b.style == "muted" {
+			f = app.fTitle
+		}
+		p.label(b.text, RECT{r.Left + S(6), r.Top, r.Right - S(6), r.Bottom}, f, txt)
 	}
 }
 
@@ -190,6 +226,7 @@ type Editor struct {
 	x, y, w int
 	ctrls   []uintptr
 	ids     []uint16
+	fields  []field
 }
 
 func (e *Editor) newID() uint16 { app.nextID++; return app.nextID }
@@ -218,7 +255,7 @@ func (e *Editor) destroy() {
 	for _, id := range e.ids {
 		delete(app.handlers, id)
 	}
-	e.ctrls, e.ids = nil, nil
+	e.ctrls, e.ids, e.fields = nil, nil, nil
 }
 
 func (e *Editor) caption(t string) {
@@ -233,9 +270,15 @@ func (e *Editor) note(t string, lines int) {
 	e.y += 18*lines + 6
 }
 
+// noteAt is a one-line note at a spot of its own.
+func (e *Editor) noteAt(t string, x, y, w int) {
+	h := e.create("STATIC", t, SS_LEFT, 0, x, y, w, 32, nil)
+	call(pSendMessageW, h, WM_SETFONT, app.fSmall, 1)
+}
+
 func (e *Editor) box(t string, h int) uintptr {
-	hw := e.create("STATIC", t, SS_LEFT|0x200 /*SS_CENTERIMAGE*/ |0x1 /*SS_CENTER*/, 0, e.x, e.y, e.w, h, nil)
-	call(pSendMessageW, hw, WM_SETFONT, app.fMono, 1)
+	hw := e.create("STATIC", t, SS_LEFT|0x200 /*SS_CENTERIMAGE*/ |0x1 /*SS_CENTER*/, 0, e.x+12, e.y+2, e.w-24, h-4, nil)
+	e.addField(e.x, e.y, e.w, h, hw)
 	boxStatics[hw] = true
 	e.y += h + 8
 	return hw
@@ -247,24 +290,39 @@ func (e *Editor) edit(text string, multiline bool, h int, extra uintptr, onChang
 		st = WS_TABSTOP | ES_MULTILINE | ES_WANTRETURN | ES_AUTOVSCROLL | WS_VSCROLL
 	}
 	var hw uintptr
-	hw = e.create("EDIT", text, st|extra, WS_EX_CLIENTEDGE, e.x, e.y, e.w, h, func(code uint16) {
+	ty, th := e.y+(h-20)/2, 20
+	if multiline {
+		ty, th = e.y+8, h-16
+	}
+	hw = e.create("EDIT", text, st|extra, 0, e.x+12, ty, e.w-24, th, func(code uint16) {
+		if code == 0x0100 || code == 0x0200 { // focus moved: light up the box
+			e.fieldFocus(hw)
+		}
 		if code == EN_CHANGE && onChange != nil {
 			onChange(getText(hw))
 		}
 	})
-	themeControl(hw, "DarkMode_CFD")
+	call(pSendMessageW, hw, 0x00D3 /*EM_SETMARGINS*/, 3, 0) // the box around it has its own margin
+	e.addField(e.x, e.y, e.w, h, hw)
+	if multiline {
+		themeControl(hw, "DarkMode_Explorer")
+	}
 	e.y += h + 10
 	return hw
 }
 
 func (e *Editor) editAt(text string, x, y, w, h int, extra uintptr, onChange func(string)) uintptr {
 	var hw uintptr
-	hw = e.create("EDIT", text, WS_TABSTOP|ES_AUTOHSCROLL|extra, WS_EX_CLIENTEDGE, x, y, w, h, func(code uint16) {
+	hw = e.create("EDIT", text, WS_TABSTOP|ES_AUTOHSCROLL|extra, 0, x+12, y+(h-20)/2, w-24, 20, func(code uint16) {
+		if code == 0x0100 || code == 0x0200 {
+			e.fieldFocus(hw)
+		}
 		if code == EN_CHANGE && onChange != nil {
 			onChange(getText(hw))
 		}
 	})
-	themeControl(hw, "DarkMode_CFD")
+	call(pSendMessageW, hw, 0x00D3 /*EM_SETMARGINS*/, 3, 0) // the box around it has its own margin
+	e.addField(x, y, w, h, hw)
 	return hw
 }
 
@@ -290,6 +348,7 @@ func (e *Editor) comboAt(x, y, w int, items []string, sel int, editable bool, on
 		}
 	})
 	themeControl(hw, "DarkMode_CFD")
+	roundCombo(hw, editable)
 	call(pSendMessageW, hw, CB_SETMINVISIBLE, 12, 0)
 	for _, it := range items {
 		call(pSendMessageW, hw, CB_ADDSTRING, 0, wptr(it))
@@ -408,6 +467,11 @@ func (a *App) rebuildEditor() {
 	}
 	ed := &Editor{parent: a.hwnd, x: 752, y: 140, w: 392}
 	a.editor = ed
+	if a.view == viewRemap {
+		a.buildRemapControls(ed)
+		call(pInvalidateRect, a.hwnd, 0, 0)
+		return
+	}
 	k := a.draft
 	changed := func() {
 		if !a.dirty {
@@ -417,8 +481,8 @@ func (a *App) rebuildEditor() {
 		call(pInvalidateRect, a.hwnd, 0, 0)
 	}
 
-	ed.caption("Label")
-	lbl := ed.edit(k.Label, false, 30, 0x0008 /*ES_UPPERCASE*/, func(s string) {
+	ed.caption("Name")
+	lbl := ed.edit(k.Label, false, 34, 0x0008 /*ES_UPPERCASE*/, func(s string) {
 		if len([]rune(s)) > 10 {
 			s = string([]rune(s)[:10])
 		}
@@ -481,7 +545,7 @@ func (a *App) rebuildEditor() {
 	ed.caption("When pressed")
 	ids, names := []string{}, []string{}
 	for _, t := range ActionTypes {
-		if t.ID == "delay" {
+		if t.ID == "delay" || (t.ID == "kbd" && k.Action.Type != "kbd") { // remaps are made in the Remap tab
 			continue
 		}
 		if strings.HasPrefix(t.ID, "obs_") && !a.cfg.Settings.OBSEnabled && t.ID != k.Action.Type {
@@ -505,7 +569,7 @@ func (a *App) rebuildEditor() {
 	if ed.y+36 <= 690 && k.Action.Type != "kbd" && k.Action.Type != "midi" {
 		ed.y += 4
 		gestureButton(ed, "Hold", ed.x, 192, k, GestureHold, changed, func() { a.rebuildEditor() })
-		gestureButton(ed, "Double", ed.x+200, 192, k, GestureDouble, changed, func() { a.rebuildEditor() })
+		gestureButton(ed, "Double tap", ed.x+200, 192, k, GestureDouble, changed, func() { a.rebuildEditor() })
 		ed.y += 38
 	}
 
@@ -523,8 +587,8 @@ func (a *App) rebuildEditor() {
 			a.toast("Changes discarded.", false)
 		}
 	})
-	a.undoBtn = ed.buttonAt("Undo", 956, 700, 72, 40, "ghost", func() { a.confirmLeave(a.undoLast) })
-	ed.buttonAt("Test in 3 s", 1032, 700, 112, 40, "ghost", func() {
+	a.undoBtn = ed.buttonAt("Undo", 996, 700, 72, 40, "ghost", func() { a.confirmLeave(a.undoLast) })
+	ed.buttonAt("Test", 1072, 700, 72, 40, "ghost", func() {
 		act := k.Action.Clone()
 		where := fmt.Sprintf("test/%d/%d/%d", a.edP, a.edPg, a.edK)
 		a.toast("Running this key in 3 seconds — click into the app you want to test it in.", false)
@@ -546,27 +610,26 @@ func actionFields(ed *Editor, a *Action, changed func(), rebuild func(), topLeve
 		if !app.cfg.Settings.OBSEnabled {
 			ed.note("Direct OBS control is off. Turn it on under the gear → OBS, or use an OBS hotkey instead.", 2)
 		} else if !app.obs.Connected() {
-			ed.note("OBS isn't connected right now — open OBS. You can still type names in.", 2)
+			ed.note("OBS isn't connected right now. Open OBS, or type the names in.", 2)
 		}
 	}
 	switch a.Type {
 	case "none":
 		ed.note("This key does nothing yet. Pick an action above.", 1)
 
-	case "hotkey", "kbd":
-		if a.Type == "kbd" {
-			ed.caption("Keyboard key")
-		} else {
-			ed.caption("Key combo")
-		}
-		disp := ed.box(orDefault2(PrettyKeys(a.Keys), "none yet"), 40)
+	case "kbd":
+		ed.caption("Acts like this key")
+		ed.box(orDefault2(RemapText(a), "None yet"), 40)
+		ed.buttonAt("Change it in Remap", ed.x, ed.y, 180, 32, "primary", func() { app.setView(viewRemap) })
+		ed.y += 46
+		ed.note("It stays down for as long as you hold it, like a real keyboard. Hold and double-tap actions don't run on this kind of key.", 2)
+
+	case "hotkey":
+		ed.caption("Key combo")
+		disp := ed.box(orDefault2(PrettyKeys(a.Keys), "None yet"), 40)
 		var rec uintptr
-		rec = ed.buttonAt("● Record", ed.x, ed.y, 110, 30, "primary", func() {
-			if a.Type == "kbd" {
-				setText(disp, "Press the key now…  (Esc cancels)")
-			} else {
-				setText(disp, "Press the combo now…  (Esc cancels)")
-			}
+		rec = ed.buttonAt("Record", ed.x, ed.y, 110, 30, "primary", func() {
+			setText(disp, "Press the combo now…  (Esc cancels)")
 			buttons[rec].text = "Listening…"
 			call(pInvalidateRect, rec, 0, 1)
 			startRecording(func(keys []string) {
@@ -596,7 +659,7 @@ func actionFields(ed *Editor, a *Action, changed func(), rebuild func(), topLeve
 					}
 				}
 				a.Keys = keys
-				setText(disp, orDefault2(PrettyKeys(a.Keys), "none yet"))
+				setText(disp, orDefault2(PrettyKeys(a.Keys), "None yet"))
 				changed()
 			})
 		}
@@ -606,7 +669,7 @@ func actionFields(ed *Editor, a *Action, changed func(), rebuild func(), topLeve
 				main = k
 			}
 		}
-		items := append([]string{"— key —"}, KeyNames...)
+		items := append([]string{"Pick a key"}, KeyNames...)
 		ed.comboAt(ed.x+280, ed.y, ed.w-280, items, maxInt(0, indexOf(items, main)), false, func(i int, t string) {
 			keys := []string{}
 			for _, k := range a.Keys {
@@ -618,18 +681,10 @@ func actionFields(ed *Editor, a *Action, changed func(), rebuild func(), topLeve
 				keys = append(keys, t)
 			}
 			a.Keys = keys
-			setText(disp, orDefault2(PrettyKeys(a.Keys), "none yet"))
+			setText(disp, orDefault2(PrettyKeys(a.Keys), "None yet"))
 			changed()
 		})
 		ed.y += 44
-		if a.Type == "kbd" {
-			ed.note("Works like a key on a real keyboard: it stays down for as long as you hold it, and you can hold several at once. Good for FL Studio notes and games.", 3)
-			ed.note("Hold and double-tap actions don't run on this kind of key.", 1)
-			if !linkUp() {
-				ed.note("Staying held needs the Voltage firmware (More → Set up deck). Without it, the key is only tapped.", 2)
-			}
-			break
-		}
 		ed.note("Tip: for OBS or other apps' hotkeys, combos with F13–F24 never clash with games or your keyboard.", 2)
 
 	case "text":
@@ -637,7 +692,7 @@ func actionFields(ed *Editor, a *Action, changed func(), rebuild func(), topLeve
 		ed.edit(a.Text, true, 96, 0, func(s string) { a.Text = strings.ReplaceAll(s, "\r\n", "\n"); changed() })
 		ed.toggleAt("Press Enter after typing", ed.x, ed.y, 220, a.Enter, func(on bool) { a.Enter = on; changed() })
 		ed.y += 42
-		ed.note("Types into whatever window is in front — chat, Discord, a game's chat box. Emoji work too.", 2)
+		ed.note("Types into whatever window is in front, like Discord or a game's chat box. Emoji work too.", 2)
 
 	case "midi":
 		ed.caption("What it sends")
@@ -743,7 +798,7 @@ func actionFields(ed *Editor, a *Action, changed func(), rebuild func(), topLeve
 		ed.y += 42
 		ed.caption("Extra options (optional)")
 		ed.edit(a.Args, false, 30, 0, func(s string) { a.Args = s; changed() })
-		ed.note("Tip: you can pick a desktop shortcut (.lnk) — e.g. your Steam game shortcuts.", 1)
+		ed.note("Tip: desktop shortcuts work too, such as your Steam games.", 1)
 
 	case "website":
 		ed.caption("Website address")
@@ -773,7 +828,7 @@ func actionFields(ed *Editor, a *Action, changed func(), rebuild func(), topLeve
 				changed()
 			}
 		})
-		ed.buttonAt("▶ Preview", ed.x+130, ed.y, 110, 30, "normal", func() {
+		ed.buttonAt("Preview", ed.x+130, ed.y, 110, 30, "normal", func() {
 			c := a.Clone()
 			c.Restart = false
 			go func() {
@@ -782,7 +837,7 @@ func actionFields(ed *Editor, a *Action, changed func(), rebuild func(), topLeve
 				}
 			}()
 		})
-		ed.buttonAt("■ Stop", ed.x+248, ed.y, 80, 30, "normal", func() { go stopEverySound() })
+		ed.buttonAt("Stop", ed.x+248, ed.y, 80, 30, "normal", func() { go stopEverySound() })
 		ed.y += 44
 		ed.caption("Play on")
 		outs := append([]string{"Same as Settings (" + orDefault2(app.cfg.Settings.SoundOutput, "Windows default") + ")"}, SoundOutputs()...)
@@ -887,7 +942,7 @@ func actionFields(ed *Editor, a *Action, changed func(), rebuild func(), topLeve
 			}
 		})
 		asyncFillCombo(sc, a.Scene, app.obs.Scenes)
-		ed.caption("Source (e.g. Chat, Alerts)")
+		ed.caption("Source, such as Chat or Alerts")
 		srcCombo = ed.combo([]string{a.Source}, 0, true, func(_ int, t string) { a.Source = t; changed() })
 		if a.Scene != "" {
 			scene := a.Scene
@@ -914,9 +969,10 @@ func actionFields(ed *Editor, a *Action, changed func(), rebuild func(), topLeve
 			lines = append(lines, "No steps yet.")
 		}
 		bh := 20*len(lines) + 30
-		lb := ed.create("STATIC", "\r\n  "+strings.Join(lines, "\r\n  "), SS_LEFT, 0, ed.x, ed.y, ed.w, bh, nil)
-		call(pSendMessageW, lb, WM_SETFONT, app.fSmall, 1)
+		lb := ed.create("STATIC", strings.Join(lines, "\r\n"), SS_LEFT, 0, ed.x+14, ed.y+14, ed.w-28, bh-28, nil)
+		ed.addField(ed.x, ed.y, ed.w, bh, lb)
 		boxStatics[lb] = true
+		call(pSendMessageW, lb, WM_SETFONT, app.fSmall, 1)
 		ed.y += bh + 8
 		ed.buttonAt("Edit steps…", ed.x, ed.y, 140, 32, "primary", func() {
 			openStepBuilder(a.Steps, func(st []*Action) { a.Steps = st; changed(); app.later(rebuild) })
@@ -945,7 +1001,7 @@ func actionFields(ed *Editor, a *Action, changed func(), rebuild func(), topLeve
 			stepPopup("Second press", c, func() { a.B = c; changed(); rebuild() })
 		})
 		ed.y += 40
-		ed.note("Alternates every press — perfect for mute/unmute or start/stop on one key.", 1)
+		ed.note("Switches between the two on every press. Good for mute and unmute, or start and stop.", 1)
 
 	case "page":
 		ed.caption("Go to")
@@ -959,7 +1015,7 @@ func actionFields(ed *Editor, a *Action, changed func(), rebuild func(), topLeve
 				changed()
 			}
 		})
-		ed.note("Add pages with \"+ Page\" above the deck.", 1)
+		ed.note("Add a page with the + next to your pages.", 1)
 
 	case "profile":
 		ed.caption("Switch to profile")
@@ -1070,13 +1126,13 @@ func themeControl(hw uintptr, dark string) {
 // gestureLabel is the short text for a key's hold or double-tap action.
 func gestureLabel(name string, a *Action) string {
 	if !usable(a) {
-		return name + ": add…"
+		return name + ": none"
 	}
 	return name + ": " + ActionTypeName(a.Type)
 }
 
 func gestureButton(ed *Editor, name string, x, w int, k *Key, g Gesture, changed, rebuild func()) {
-	ed.buttonAt(gestureLabel(name, k.ActionFor(g)), x, ed.y, w, 32, "ghost", func() {
+	ed.buttonAt(gestureLabel(name, k.ActionFor(g)), x, ed.y, w, 32, "normal", func() {
 		editGesture(k, g, changed, rebuild)
 	})
 }

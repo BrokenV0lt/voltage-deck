@@ -38,24 +38,25 @@ const (
 )
 
 type App struct {
-	hwnd, inst                                                                   uintptr
-	scale                                                                        float64
-	cfg                                                                          *Config
-	cfgPath                                                                      string
-	page, sel                                                                    int
-	flash                                                                        int
-	obs                                                                          *OBS
-	deckState                                                                    DeckState
-	deckDrive                                                                    string
-	board                                                                        BoardInfo
-	deckHidden                                                                   bool
-	toastMsg                                                                     string
-	toastErr                                                                     bool
-	toastMu                                                                      sync.Mutex
-	fBrand, fHuge, fSub, fTitle, fBody, fSmall, fMono, fKey, fKeySmall, fCaption uintptr
-	fName, fHead                                                                 uintptr
-	hintRect                                                                     RECT
-	moreBtn, profMenuBtn, pageMenuBtn                                            uintptr
+	hwnd, inst                                              uintptr
+	scale                                                   float64
+	cfg                                                     *Config
+	cfgPath                                                 string
+	page, sel                                               int
+	flash                                                   int
+	view                                                    int // viewDeck or viewRemap
+	obs                                                     *OBS
+	deckState                                               DeckState
+	deckDrive                                               string
+	board                                                   BoardInfo
+	deckHidden                                              bool
+	toastMsg                                                string
+	toastErr                                                bool
+	toastMu                                                 sync.Mutex
+	fTitle, fBody, fSmall, fKey, fKeySmall, fTiny, fCaption uintptr
+	fName, fHead                                            uintptr
+	hintRect                                                RECT
+	moreBtn, profMenuBtn, pageMenuBtn                       uintptr
 
 	// dragging one key onto another
 	dragFrom, dragOver int
@@ -127,6 +128,8 @@ func (a *App) save() {
 	err := SaveConfig(a.cfgPath, a.cfg)
 	st.OBSPassword = pw
 	a.wantDeckKeys() // keep the deck's own keys (used without the app) in step
+	screenApply(st.Screen)
+	screenPoke()
 	if err != nil {
 		a.toast("Couldn't save settings: "+err.Error(), true)
 		return
@@ -309,7 +312,7 @@ func runApp() {
 		app.scale = maxS
 	}
 	makeResources()
-	app.flash, app.dragFrom, app.dragOver = -1, -1, -1
+	app.flash, app.dragFrom, app.dragOver, remap.hover = -1, -1, -1, -1
 	applySettingsTheme(&app.cfg.Settings)
 
 	app.icon = call(pLoadImageW, app.inst, 1, IMAGE_ICON, uintptr(call(pGetSystemMetrics, 11)), uintptr(call(pGetSystemMetrics, 12)), 0)
@@ -369,6 +372,7 @@ func runApp() {
 		}
 	}
 	startLink()
+	screenApply(app.cfg.Settings.Screen)
 	startTwitch()
 	app.refreshBoard()
 	if f := argValue("--import"); f != "" && strings.EqualFold(filepath.Ext(f), ShareExt) {
@@ -410,18 +414,23 @@ func makeResources() {
 	font := func(h int, weight int, face string) uintptr {
 		return call(pCreateFontW, uintptr(uint32(-S(h))), 0, 0, 0, uintptr(weight), 0, 0, 0, 1, 0, 0, 5 /*CLEARTYPE*/, 0, wptr(face))
 	}
-	app.fBrand = font(22, 700, "Bahnschrift")
-	app.fSub = font(11, 400, "Consolas")
-	app.fTitle = font(13, 600, "Segoe UI")
-	app.fBody = font(14, 400, "Segoe UI")
-	app.fSmall = font(12, 400, "Segoe UI")
-	app.fCaption = font(12, 600, "Segoe UI")
-	app.fMono = font(13, 400, "Consolas")
-	app.fKey = font(15, 600, "Bahnschrift")
-	app.fKeySmall = font(10, 400, "Segoe UI")
-	app.fName = font(22, 600, "Segoe UI")
-	app.fHead = font(18, 600, "Segoe UI")
-	app.fHuge = font(24, 700, "Bahnschrift")
+	// Windows 11's own font when it's there, plain Segoe UI otherwise
+	text, semi, head := "Segoe UI", "Segoe UI Semibold", "Segoe UI Semibold"
+	if hasFont("Segoe UI Variable Text") && hasFont("Segoe UI Variable Text Semibold") {
+		text, semi, head = "Segoe UI Variable Text", "Segoe UI Variable Text Semibold", "Segoe UI Variable Text Semibold"
+		if hasFont("Segoe UI Variable Display Semib") {
+			head = "Segoe UI Variable Display Semib"
+		}
+	}
+	app.fTitle = font(14, 600, semi)
+	app.fBody = font(14, 400, text)
+	app.fSmall = font(12, 400, text)
+	app.fCaption = font(12, 600, semi)
+	app.fKey = font(14, 600, semi)
+	app.fKeySmall = font(11, 400, text)
+	app.fTiny = font(8, 600, semi)
+	app.fName = font(22, 600, head)
+	app.fHead = font(20, 600, head)
 }
 
 // ---------- hotkeys from the deck ----------
@@ -439,6 +448,7 @@ func (a *App) pressKey(i int) { a.pressKeyGesture(i, GestureTap) }
 
 // flashKey lights the key in the window for a moment.
 func (a *App) flashKey(i int) {
+	screenPress(i)
 	if a.cfg.Settings.FlashKeys {
 		a.flash = i
 		call(pSetTimer, a.hwnd, TIMER_FLASH, 220, 0)
@@ -490,6 +500,7 @@ func (a *App) gotoPage(to string) {
 			a.page = v - 1
 		}
 	}
+	screenPoke()
 	a.rebuildEditor() // keeps an unsaved draft bound to its own key
 	updateTrayTip()
 	updateJumpList()
@@ -601,6 +612,7 @@ func mainProc(hwnd uintptr, msg uint32, wp, lp uintptr) uintptr {
 		return 0
 	case WM_MOUSEMOVE:
 		onMouseMove(getXLParam(lp), getYLParam(lp))
+		remapHover(getXLParam(lp), getYLParam(lp))
 		return 0
 	case WM_LBUTTONUP:
 		onMouseUp(getXLParam(lp), getYLParam(lp))
@@ -664,6 +676,7 @@ func mainProc(hwnd uintptr, msg uint32, wp, lp uintptr) uintptr {
 			oldS, oldD, oldB, oldH := app.deckState, app.deckDrive, app.board, app.deckHidden
 			app.refreshBoard()
 			app.pollLive()
+			screenUITick()
 			if oldS != app.deckState || oldD != app.deckDrive || oldB != app.board || oldH != app.deckHidden {
 				call(pInvalidateRect, hwnd, 0, 0)
 				setupRefresh()
@@ -758,6 +771,7 @@ func mainProc(hwnd uintptr, msg uint32, wp, lp uintptr) uintptr {
 		}
 		removeTray()
 		kbReleaseAll()
+		screenApply(false)
 		stopLink()
 		stopRecording()
 		stopAllSounds()
@@ -799,7 +813,10 @@ func overClickable() bool {
 			return true
 		}
 	}
-	for _, r := range []RECT{app.addTabRect, app.pillDeck, app.pillOBS, app.gearRect, app.updRect, app.hintRect} {
+	if capAt(cp.X, cp.Y) >= 0 {
+		return true
+	}
+	for _, r := range []RECT{remap.view[0], remap.view[1], app.addTabRect, app.pillDeck, app.pillOBS, app.gearRect, app.updRect, app.hintRect} {
 		if inRect(r, cp.X, cp.Y) {
 			return true
 		}
@@ -808,6 +825,21 @@ func overClickable() bool {
 }
 
 func onClick(x, y int32, dbl bool) {
+	for i, r := range remap.view {
+		if inRect(r, x, y) {
+			app.setView(i)
+			return
+		}
+	}
+	if i := capAt(x, y); i >= 0 {
+		id := KeyboardCaps[i].ID
+		_, mods := RemapOf(app.curPage().Keys[app.sel].Action)
+		if isModifier(id) || strings.HasPrefix(id, "M:") {
+			mods = nil
+		}
+		app.remapTo(id, mods)
+		return
+	}
 	for i, r := range app.keyRects {
 		if inRect(r, x, y) {
 			app.selectKey(i)

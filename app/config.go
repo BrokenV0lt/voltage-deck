@@ -10,13 +10,14 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
 
 const AppName = "Voltage Deck"
 
 // AppVersion is bumped for every release; the update checker compares against it.
-var AppVersion = "2.3.0"
+var AppVersion = "2.4.0"
 
 // UpdateURL points at the release channel (a GitHub "releases/latest" API URL or a small JSON file:
 // {"version":"1.2.0","url":"https://.../Voltage Deck.exe","notes":"...","sha256":"..."}).
@@ -118,9 +119,20 @@ type Settings struct {
 	CheckUpdates   bool   `json:"checkUpdates"`
 	SkippedVersion string `json:"skippedVersion,omitempty"`
 	// NoAutoBackup turns off the daily automatic backup (on unless turned off).
-	NoAutoBackup bool     `json:"noAutoBackup,omitempty"`
-	CustomColors []string `json:"customColors,omitempty"`
-	FirstRunDone bool     `json:"firstRunDone"`
+	NoAutoBackup bool `json:"noAutoBackup,omitempty"`
+	Screen       bool `json:"screen,omitempty"` // the wireless Voltage Screen (beta), off unless turned on
+	ScreenBright int  `json:"screenBright,omitempty"`
+	ScreenFlip   bool `json:"screenFlip,omitempty"`
+	ScreenAnyPC  bool `json:"screenAnyPC,omitempty"` // off: the screen goes back to the last PC by itself
+	// the screen's look: the app's colors unless ScreenOwn
+	ScreenOwn      bool     `json:"screenOwn,omitempty"`
+	ScreenBg       string   `json:"screenBg,omitempty"`
+	ScreenKeys     string   `json:"screenKeys,omitempty"`
+	ScreenText     string   `json:"screenText,omitempty"`
+	ScreenMain     string   `json:"screenMain,omitempty"`
+	ScreenOneColor bool     `json:"screenOneColor,omitempty"`
+	CustomColors   []string `json:"customColors,omitempty"`
+	FirstRunDone   bool     `json:"firstRunDone"`
 
 	// Shortcuts: optional keyboard shortcuts for switching pages. Keys: "next", "prev", "page1".."page8", "show".
 	// Nothing is preset — the user records their own in Settings → Shortcuts.
@@ -348,7 +360,7 @@ const MaxSteps = 20
 var ActionTypes = []struct{ ID, Name string }{
 	{"none", "Do nothing"},
 	{"hotkey", "Key combo"},
-	{"kbd", "Keyboard key (stays held)"},
+	{"kbd", "Remapped key"},
 	{"midi", "MIDI note or control"},
 	{"text", "Type text"},
 	{"media", "Media / volume key"},
@@ -437,6 +449,7 @@ func PrettyKeys(keys []string) string {
 }
 
 func short(s string, n int) string {
+	s = strings.Join(strings.Fields(s), " ")
 	r := []rune(s)
 	if len(r) > n {
 		return string(r[:n-1]) + "…"
@@ -457,7 +470,9 @@ func Summary(a *Action) string {
 		return ""
 	}
 	switch a.Type {
-	case "hotkey", "kbd":
+	case "kbd":
+		return orDefault2(RemapText(a), "(no key set)")
+	case "hotkey":
 		if len(a.Keys) == 0 {
 			return "(no keys set)"
 		}
@@ -522,11 +537,11 @@ func Summary(a *Action) string {
 	case "page":
 		switch a.To {
 		case "next":
-			return "next page"
+			return "Next page"
 		case "prev":
-			return "previous page"
+			return "Previous page"
 		}
-		return "go to page " + a.To
+		return "Go to page " + a.To
 	case "profile":
 		return "profile: " + short(a.To, 14)
 	case "delay":
@@ -625,6 +640,8 @@ func DefaultConfig() *Config {
 	}
 }
 
+var hexPattern = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+
 // Normalize repairs anything missing so the rest of the app can trust the structure.
 func (c *Config) Normalize() {
 	// drop nulls a hand-edited or hostile file could contain, so nothing downstream can crash on them
@@ -642,6 +659,15 @@ func (c *Config) Normalize() {
 		}
 	}
 	c.Profiles = ps
+	st := &c.Settings
+	for _, v := range []struct {
+		c    *string
+		dflt string
+	}{{&st.ScreenBg, "#0b0911"}, {&st.ScreenKeys, "#1f1a2a"}, {&st.ScreenText, "#f2eefa"}, {&st.ScreenMain, "#9b5cff"}} {
+		if !hexPattern.MatchString(*v.c) {
+			*v.c = v.dflt
+		}
+	}
 	if len(c.Profiles) > 50 {
 		c.Profiles = c.Profiles[:50]
 	}

@@ -49,15 +49,15 @@ func buildSetup(ed *Editor) {
 	}
 	steps := []string{"Plug in the deck", "Install firmware", "Copy the Voltage Deck files (CircuitPython only)", "Done: works as a keyboard"}
 	for i, t := range steps {
-		mark, style := "○", "nav"
+		mark := "todo"
 		switch {
 		case i < cur:
-			mark = "✓"
+			mark = "done"
 		case i == cur:
-			mark, style = "▶", "toggle"
+			mark = "now"
 		}
-		h := ed.buttonAt(mark+"   "+t, ed.x, ed.y+i*40, ed.w, 34, style, nil)
-		buttons[h].on = i == cur
+		h := ed.buttonAt(t, ed.x, ed.y+i*40, ed.w, 36, "step", nil)
+		buttons[h].icon = mark
 	}
 	ed.y += 4*40 + 14
 

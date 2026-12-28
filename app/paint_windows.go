@@ -18,28 +18,6 @@ func (p painter) fill(r RECT, c uintptr) {
 	call(pFillRect, p.dc, uintptr(unsafe.Pointer(&r)), b)
 	call(pDeleteObject, b)
 }
-func (p painter) round(r RECT, rad int32, fill, border uintptr, bw int) {
-	b := call(pCreateSolidBrush, fill)
-	pen := call(pCreatePen, 0, uintptr(bw), border)
-	ob := call(pSelectObject, p.dc, b)
-	op := call(pSelectObject, p.dc, pen)
-	call(pRoundRect, p.dc, uintptr(r.Left), uintptr(r.Top), uintptr(r.Right), uintptr(r.Bottom), uintptr(rad), uintptr(rad))
-	call(pSelectObject, p.dc, ob)
-	call(pSelectObject, p.dc, op)
-	call(pDeleteObject, b)
-	call(pDeleteObject, pen)
-}
-
-// ring draws only a rounded outline.
-func (p painter) ring(r RECT, rad int32, border uintptr, bw int) {
-	pen := call(pCreatePen, 0, uintptr(bw), border)
-	ob := call(pSelectObject, p.dc, call(pGetStockObject, 5 /*NULL_BRUSH*/))
-	op := call(pSelectObject, p.dc, pen)
-	call(pRoundRect, p.dc, uintptr(r.Left), uintptr(r.Top), uintptr(r.Right), uintptr(r.Bottom), uintptr(rad), uintptr(rad))
-	call(pSelectObject, p.dc, ob)
-	call(pSelectObject, p.dc, op)
-	call(pDeleteObject, pen)
-}
 
 func (p painter) text(s string, r RECT, font, color uintptr, flags uintptr) {
 	call(pSelectObject, p.dc, font)
@@ -73,17 +51,6 @@ func (p painter) line(pts []POINT, color uintptr, w int32) {
 	call(pSelectObject, p.dc, op)
 	call(pDeleteObject, pen)
 }
-func (p painter) dot(cx, cy, r int32, c uintptr) {
-	b := call(pCreateSolidBrush, c)
-	pen := call(pCreatePen, 5, 0, 0)
-	ob := call(pSelectObject, p.dc, b)
-	op := call(pSelectObject, p.dc, pen)
-	call(pEllipse, p.dc, uintptr(cx-r), uintptr(cy-r), uintptr(cx+r), uintptr(cy+r))
-	call(pSelectObject, p.dc, ob)
-	call(pSelectObject, p.dc, op)
-	call(pDeleteObject, b)
-	call(pDeleteObject, pen)
-}
 
 func R(x, y, w, h int) RECT { return RECT{S(x), S(y), S(x + w), S(y + h)} }
 
@@ -110,6 +77,8 @@ const (
 	rightX, rightW  = 728, 440
 	panelY, panelH  = 80, 680
 	keySize, keyGap = 120, 16
+	panelRad        = 56 // corner diameters
+	keyRad          = 44
 	gridX, gridY    = leftX + (leftW-4*keySize-3*keyGap)/2, 216
 )
 
@@ -139,7 +108,9 @@ func paintMain(hwnd uintptr) {
 	ob := call(pSelectObject, mdc, bmp)
 	p := painter{mdc}
 
+	ink, inkSoft := cText, cSteel
 	if ensureWall(cr.Right, cr.Bottom) {
+		ink, inkSoft = wall.ink, wall.inkSoft
 		blitWall(mdc, cr, 0, 0)
 	} else {
 		p.fill(cr, cBg)
@@ -147,17 +118,17 @@ func paintMain(hwnd uintptr) {
 
 	// header: the Voltage bolt on an app-icon tile, the deck's name, status bar, gear
 	tile := R(32, 16, 44, 44)
-	p.round(tile, S(12), iconTile(), iconTile(), 1)
+	p.round(tile, S(28), iconTile(), iconTile(), 1)
 	drawBolt(p, 37, 21, 34)
 	name := strings.TrimSpace(app.cfg.Settings.DeckName)
 	if name == "" {
 		name = AppName
 	}
-	p.text(name, R(90, 14, 520, 30), app.fName, cText, DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS)
-	p.text(AppName, R(91, 42, 300, 18), app.fSmall, cSteel, DT_SINGLELINE|DT_VCENTER)
+	p.text(name, R(90, 14, 400, 30), app.fName, ink, DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS)
+	p.text(AppName, R(91, 42, 300, 18), app.fSmall, inkSoft, DT_SINGLELINE|DT_VCENTER)
 
 	app.gearRect = R(1128, 18, 40, 40)
-	drawGear(p, app.gearRect)
+	drawGear(p, app.gearRect, inkSoft)
 	right := app.gearRect.Left - S(8)
 
 	type seg struct {
@@ -208,23 +179,26 @@ func paintMain(hwnd uintptr) {
 		x += w
 	}
 
+	drawViewSwitch(p)
+
 	// panels
 	if !wall.glass { // see-through panels are already in the wallpaper bitmap
-		p.round(R(leftX, panelY, leftW, panelH), S(18), cPanel, cPanel, 1)
-		p.round(R(rightX, panelY, rightW, panelH), S(18), cPanel, cPanel, 1)
+		for _, r := range panelRects() {
+			p.round(r, S(panelRad), cPanel, cPanel, 0)
+		}
 	}
 	p.text("Profile", R(64, 104, 56, 32), app.fSmall, cSteel, DT_SINGLELINE|DT_VCENTER)
 	if apps := app.prof().Apps; len(apps) > 0 {
 		p.text("Switches with "+strings.TrimSuffix(apps[0], ".exe"), R(400, 104, 288, 32), app.fSmall, cDim, DT_SINGLELINE|DT_VCENTER|DT_RIGHT|DT_END_ELLIPSIS)
 	}
 
-	// page tabs: text with an underline on the open page
+	// page tabs: the open page is a filled pill
 	app.tabRects = nil
 	pages := app.prof().Pages
 	tx := S(64)
 	limit := S(640)
 	for i, pg := range pages {
-		w := p.width(pg.Name, app.fBody) + S(28)
+		w := p.width(pg.Name, app.fBody) + S(36)
 		if mw := (limit - S(64)) / int32(len(pages)+1); w > mw {
 			w = mw
 		}
@@ -232,111 +206,24 @@ func paintMain(hwnd uintptr) {
 		tc := cSteel
 		if i == app.page {
 			tc = cText
-			p.fill(RECT{r.Left + S(6), S(190), r.Right - S(6), S(192)}, cAccInk)
+			p.round(RECT{r.Left, S(154), r.Right, S(188)}, S(34), cKeySel, cKeySel, 0)
 		}
-		p.text(pg.Name, RECT{r.Left + S(6), r.Top, r.Right - S(6), r.Bottom - S(4)}, app.fBody, tc, DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_END_ELLIPSIS)
+		p.text(pg.Name, RECT{r.Left + S(10), S(154), r.Right - S(10), S(188)}, app.fBody, tc, DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_END_ELLIPSIS)
 		app.tabRects = append(app.tabRects, r)
 		tx = r.Right
 	}
 	app.addTabRect = RECT{}
 	if len(pages) < 8 {
 		r := RECT{tx, S(150), tx + S(36), S(192)}
-		p.text("+", RECT{r.Left, r.Top, r.Right, r.Bottom - S(4)}, app.fName, cDim, DT_SINGLELINE|DT_VCENTER|DT_CENTER)
+		p.glyph("+", RECT{r.Left, S(154), r.Right, S(188)}, int(S(18)), cSteel)
 		app.addTabRect = r
 	}
-	p.fill(R(64, 192, 624, 1), cLine)
 
-	// the keys
-	pg := app.curPage()
-	for i := 0; i < NumKeys; i++ {
-		r := R(gridX+(i%4)*(keySize+keyGap), gridY+(i/4)*(keySize+keyGap), keySize, keySize)
-		app.keyRects[i] = r
-		k := pg.Keys[i]
-		isDraft := app.draft != nil && app.edP == app.cfg.ActiveProfile && app.edPg == app.page && app.edK == i
-		if isDraft {
-			k = app.draft
-		}
-		fill, border, bw := cKey, cLine, 1
-		switch {
-		case i == app.flash:
-			fill, border, bw = cKeyHi, cAcc2, 2
-		case app.dragging && i == app.dragOver && i != app.dragFrom:
-			fill, border, bw = cKeySel, cAcc2, 2
-		case isDraft:
-			fill, border, bw = cKeySel, cAccInk, 2
-		}
-		if wall.glass && fill != cKeyHi && !(app.dragging && i == app.dragOver) {
-			p.ring(r, S(16), border, bw) // the key's soft glass is in the wallpaper bitmap
-		} else {
-			p.round(r, S(16), fill, border, bw)
-		}
-		p.text(fmt.Sprintf("K%d", i+1), RECT{r.Left + S(10), r.Top + S(7), r.Right, r.Top + S(22)}, app.fKeySmall, cDim, DT_SINGLELINE)
-		if isDraft && app.dirty {
-			p.dot(r.Right-S(12), r.Top+S(13), S(4), cAcc2)
-		}
-		if lc, ok := liveLight(i); ok {
-			x := r.Right - S(12)
-			if isDraft && app.dirty {
-				x -= S(14)
-			}
-			p.dot(x, r.Top+S(13), S(5), lc)
-		}
-		if k.Hold != nil || k.Double != nil {
-			p.text("··", RECT{r.Left + S(10), r.Bottom - S(30), r.Left + S(30), r.Bottom - S(16)}, app.fKeySmall, cDim, DT_SINGLELINE)
-		}
-		col := keyColorShown(k.Color)
-		lbl, lc := k.Label, cText
-		if lbl == "" {
-			lbl, lc = "—", cDim
-		}
-		if ic, ok := FindKeyIcon(k.Icon); ok {
-			sz := int(S(24))
-			drawKeyIcon(p, ic, int((r.Left+r.Right)/2)-sz/2, int(r.Top+S(30)), sz, col)
-			p.text(lbl, RECT{r.Left + S(6), r.Top + S(60), r.Right - S(6), r.Top + S(94)}, app.fKey, lc, DT_CENTER|DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS)
-		} else {
-			lr := RECT{r.Left + S(8), r.Top + S(26), r.Right - S(8), r.Top + S(96)}
-			calc := lr
-			call(pSelectObject, p.dc, app.fKey)
-			u, _ := syscall.UTF16FromString(lbl)
-			call(pDrawTextW, p.dc, uintptr(unsafe.Pointer(&u[0])), uintptr(len(u)-1), uintptr(unsafe.Pointer(&calc)), DT_CENTER|DT_WORDBREAK|DT_CALCRECT|DT_NOPREFIX)
-			h := calc.Bottom - calc.Top
-			if h < lr.Bottom-lr.Top {
-				lr.Top += (lr.Bottom - lr.Top - h) / 2
-			}
-			p.text(lbl, lr, app.fKey, lc, DT_CENTER|DT_WORDBREAK|DT_END_ELLIPSIS)
-		}
-		p.round(RECT{r.Left + S(28), r.Bottom - S(14), r.Right - S(28), r.Bottom - S(11)}, S(3), col, col, 1)
-	}
-
-	// bottom line: a hint, or what the deck needs
-	app.hintRect = RECT{}
-	switch app.deckState {
-	case DeckInstallMode:
-		app.hintRect = R(64, 702, 500, 36)
-		p.text("Your deck's board needs its firmware — click here to set it up.", app.hintRect, app.fBody, cAccInk, DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS)
-	case DeckNeedsSetup:
-		app.hintRect = R(64, 702, 500, 36)
-		p.text("Your deck needs a one-time setup — click here.", app.hintRect, app.fBody, cAccInk, DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS)
-	default:
-		p.text("Click a key to change it. Right-click to copy or swap, or drag keys around.", R(64, 702, 520, 36), app.fSmall, cDim, DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS)
-	}
-
-	// editor header
-	p.text(fmt.Sprintf("K%d", app.edK+1), R(752, 98, 60, 32), app.fHead, cText, DT_SINGLELINE|DT_VCENTER)
-	edName := ""
-	if app.edP < len(app.cfg.Profiles) && app.edPg < len(app.cfg.Profiles[app.edP].Pages) {
-		edName = app.cfg.Profiles[app.edP].Pages[app.edPg].Name + " page"
-		if app.edP != app.cfg.ActiveProfile {
-			edName = app.cfg.Profiles[app.edP].Name + " · " + edName
-		}
-	}
-	kw := p.width(fmt.Sprintf("K%d", app.edK+1), app.fHead)
-	p.text(edName, RECT{S(752) + kw + S(10), S(100), S(1040), S(130)}, app.fSmall, cDim, DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS)
-	if app.dirty {
-		r := R(1060, 102, 84, 24)
-		p.round(r, S(24), cPanel2, cPanel2, 1)
-		p.dot(r.Left+S(12), (r.Top+r.Bottom)/2, S(3), cAcc2)
-		p.text("Unsaved", RECT{r.Left + S(20), r.Top, r.Right, r.Bottom}, app.fSmall, cText, DT_SINGLELINE|DT_VCENTER)
+	if app.view == viewRemap {
+		app.hintRect = RECT{}
+		paintRemap(p)
+	} else {
+		paintDeck(p)
 	}
 
 	// toast
@@ -361,48 +248,111 @@ func paintMain(hwnd uintptr) {
 	call(pEndPaint, hwnd, uintptr(unsafe.Pointer(&ps)))
 }
 
-// ---------- drawing helpers ----------
-
-// drawDeckName paints the deck's name. "BrokenV0lt" keeps its multi-color logo; any other name uses the theme.
-func drawDeckName(p painter, name string, x, y, h int32) {
-	name = strings.TrimSpace(name)
-	segs := []struct {
-		t string
-		c uintptr
-	}{}
-	if strings.EqualFold(name, "BrokenV0lt") {
-		segs = append(segs, struct {
-			t string
-			c uintptr
-		}{"BROKEN", cAcc2}, struct {
-			t string
-			c uintptr
-		}{"V", cAcc}, struct {
-			t string
-			c uintptr
-		}{"0", cText}, struct {
-			t string
-			c uintptr
-		}{"LT", cAcc})
-	} else {
-		segs = append(segs, struct {
-			t string
-			c uintptr
-		}{strings.ToUpper(name), cText})
-	}
-	for _, sg := range segs {
-		wd := p.width(sg.t, app.fHuge)
-		if x+wd > S(600) {
-			wd = S(600) - x
+// paintDeck paints the Deck view: the 12 keys, the hint line and the editor's header.
+func paintDeck(p painter) {
+	// the keys
+	pg := app.curPage()
+	for i := 0; i < NumKeys; i++ {
+		r := deckKeyRect(i)
+		app.keyRects[i] = r
+		k := pg.Keys[i]
+		isDraft := app.draft != nil && app.edP == app.cfg.ActiveProfile && app.edPg == app.page && app.edK == i
+		if isDraft {
+			k = app.draft
 		}
-		p.text(sg.t, RECT{x, y, x + wd + S(4), y + h}, app.fHuge, sg.c, DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS)
-		x += wd
+		fill, border, bw := cKey, cKey, 0
+		switch {
+		case i == app.flash:
+			fill, border, bw = cKeyHi, cAcc2, 2
+		case app.dragging && i == app.dragOver && i != app.dragFrom:
+			fill, border, bw = cKeySel, cAcc2, 2
+		case isDraft:
+			fill, border, bw = cKeySel, cAccInk, 2
+		}
+		if wall.glass && fill != cKeyHi && !(app.dragging && i == app.dragOver) {
+			if bw > 0 {
+				p.ring(r, S(keyRad), border, bw)
+			} // the key's soft glass is in the wallpaper bitmap
+		} else {
+			p.round(r, S(keyRad), fill, border, bw)
+		}
+		p.text(fmt.Sprintf("K%d", i+1), RECT{r.Left + S(14), r.Top + S(10), r.Right, r.Top + S(26)}, app.fKeySmall, cDim, DT_SINGLELINE)
+		if isDraft && app.dirty {
+			p.dot(r.Right-S(17), r.Top+S(18), S(4), cAcc2)
+		}
+		if lc, ok := liveLight(i); ok {
+			x := r.Right - S(17)
+			if isDraft && app.dirty {
+				x -= S(14)
+			}
+			p.dot(x, r.Top+S(18), S(5), lc)
+		}
+		if k.Hold != nil || k.Double != nil {
+			p.dot(r.Left+S(16), r.Bottom-S(15), S(2), cSteel)
+			p.dot(r.Left+S(22), r.Bottom-S(15), S(2), cSteel)
+		}
+		col := keyColorShown(k.Color)
+		lbl, lc := k.Label, cText
+		if lbl == "" {
+			lbl, lc = "—", cDim
+		}
+		if ic, ok := FindKeyIcon(k.Icon); ok {
+			sz := int(S(24))
+			drawKeyIcon(p, ic, int((r.Left+r.Right)/2)-sz/2, int(r.Top+S(30)), sz, col)
+			p.text(lbl, RECT{r.Left + S(6), r.Top + S(60), r.Right - S(6), r.Top + S(94)}, app.fKey, lc, DT_CENTER|DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS)
+		} else {
+			lr := RECT{r.Left + S(8), r.Top + S(26), r.Right - S(8), r.Top + S(96)}
+			calc := lr
+			call(pSelectObject, p.dc, app.fKey)
+			u, _ := syscall.UTF16FromString(lbl)
+			call(pDrawTextW, p.dc, uintptr(unsafe.Pointer(&u[0])), uintptr(len(u)-1), uintptr(unsafe.Pointer(&calc)), DT_CENTER|DT_WORDBREAK|DT_CALCRECT|DT_NOPREFIX)
+			h := calc.Bottom - calc.Top
+			if h < lr.Bottom-lr.Top {
+				lr.Top += (lr.Bottom - lr.Top - h) / 2
+			}
+			p.text(lbl, lr, app.fKey, lc, DT_CENTER|DT_WORDBREAK|DT_END_ELLIPSIS)
+		}
+		p.round(RECT{r.Left + S(40), r.Bottom - S(17), r.Right - S(40), r.Bottom - S(13)}, S(4), col, col, 0)
+	}
+
+	// bottom line: a hint, or what the deck needs
+	app.hintRect = RECT{}
+	switch app.deckState {
+	case DeckInstallMode:
+		app.hintRect = R(64, 702, 500, 36)
+		p.text("Your deck needs its firmware. Click here to set it up.", app.hintRect, app.fBody, cAccInk, DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS)
+	case DeckNeedsSetup:
+		app.hintRect = R(64, 702, 500, 36)
+		p.text("Your deck needs a one-time setup. Click here to start.", app.hintRect, app.fBody, cAccInk, DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS)
+	default:
+		p.text("Click a key to edit it. Drag to swap, right-click for more.", R(64, 702, 520, 36), app.fSmall, cDim, DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS)
+	}
+
+	app.editor.paintFields(p)
+
+	// editor header
+	p.text(fmt.Sprintf("K%d", app.edK+1), R(752, 98, 60, 32), app.fHead, cText, DT_SINGLELINE|DT_VCENTER)
+	edName := ""
+	if app.edP < len(app.cfg.Profiles) && app.edPg < len(app.cfg.Profiles[app.edP].Pages) {
+		edName = app.cfg.Profiles[app.edP].Pages[app.edPg].Name + " page"
+		if app.edP != app.cfg.ActiveProfile {
+			edName = app.cfg.Profiles[app.edP].Name + " · " + edName
+		}
+	}
+	kw := p.width(fmt.Sprintf("K%d", app.edK+1), app.fHead)
+	p.text(edName, RECT{S(752) + kw + S(10), S(100), S(1040), S(130)}, app.fSmall, cDim, DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS)
+	if app.dirty {
+		r := R(1060, 102, 84, 24)
+		p.round(r, S(24), cPanel2, cPanel2, 1)
+		p.dot(r.Left+S(12), (r.Top+r.Bottom)/2, S(3), cAcc2)
+		p.text("Unsaved", RECT{r.Left + S(20), r.Top, r.Right, r.Bottom}, app.fSmall, cText, DT_SINGLELINE|DT_VCENTER)
 	}
 }
 
-func drawGear(p painter, r RECT) {
+// ---------- drawing helpers ----------
+
+func drawGear(p painter, r RECT, col uintptr) {
 	size := int(S(22))
-	col := cSteel
 	if app.update != nil {
 		col = cAcc2
 	}
@@ -476,3 +426,4 @@ func drawMask(p painter, mask []byte, x, y, size int, color uintptr) {
 	call(pSelectObject, mdc, old)
 	call(pDeleteDC, mdc)
 }
+func rectPtr(r *RECT) uintptr { return uintptr(unsafe.Pointer(r)) }

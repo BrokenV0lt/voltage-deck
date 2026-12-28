@@ -70,7 +70,7 @@ func buildTopControls() {
 			guard(func() { addMidiPage("buttons") })()
 		}
 	})
-	app.moreBtn = ed.buttonAt("···  More", 590, 704, 98, 34, "normal", func() {
+	app.moreBtn = ed.buttonAt("More", 602, 702, 86, 36, "normal", func() {
 		switch menuBelow(app.moreBtn, []menuItem{
 			{id: 1, text: "Set up deck…"}, {id: 2, text: "Print key labels"},
 			{id: 3, text: "Import profiles…"}, {id: 4, text: "Export profiles…"}, {},
@@ -319,10 +319,10 @@ func onMouseUp(x, y int32) bool {
 	if !app.dragDown {
 		return false
 	}
-	call(pReleaseCapture)
 	was, from := app.dragging, app.dragFrom
 	app.dragDown, app.dragging = false, false
 	app.dragFrom, app.dragOver = -1, -1
+	call(pReleaseCapture) // last: it calls back into the window, which would cancel a drag still marked as going on
 	call(pInvalidateRect, app.hwnd, 0, 0)
 	if was {
 		if to := keyAt(x, y); to >= 0 && to != from {

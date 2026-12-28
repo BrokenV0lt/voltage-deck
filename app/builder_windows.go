@@ -59,11 +59,12 @@ func openStepBuilder(steps []*Action, done func([]*Action)) {
 					names = append(names, waitLabel(s.Ms))
 					sel = len(names) - 1
 				}
-				ed.comboAt(ed.x+30, y, 200, names, sel, false, func(k int, _ string) {
+				cb := ed.comboAt(ed.x+30, y, 200, names, sel, false, func(k int, _ string) {
 					if k >= 0 && k < len(WaitChoices) {
 						s.Ms = WaitChoices[k]
 					}
 				})
+				call(pSendMessageW, cb, 0x0153 /*CB_SETITEMHEIGHT*/, ^uintptr(0), uintptr(S(rowH-4)-6)) // as tall as the other rows
 			} else {
 				ed.buttonAt(ActionTypeName(s.Type)+"  —  "+Summary(s), ed.x+30, y, ed.w-30-132, rowH-4, "normal", func() { editAt(i) })
 			}
@@ -88,7 +89,7 @@ func openStepBuilder(steps []*Action, done func([]*Action)) {
 		}
 		ed.y += 6
 		full := len(work) >= MaxSteps
-		ed.buttonAt("+ Add step", ed.x, ed.y, 130, 32, "primary", func() {
+		ed.buttonAt("Add step", ed.x, ed.y, 130, 32, "primary", func() {
 			if full {
 				app.toast(fmt.Sprintf("Up to %d steps.", MaxSteps), true)
 				return
@@ -98,7 +99,7 @@ func openStepBuilder(steps []*Action, done func([]*Action)) {
 			p := stepPopup("Add step", n, func() { work = append(work, n); app.later(reopen) })
 			p.onCancel = func() { app.later(reopen) }
 		})
-		ed.buttonAt("+ Add wait", ed.x+140, ed.y, 120, 32, "normal", func() {
+		ed.buttonAt("Add wait", ed.x+140, ed.y, 120, 32, "normal", func() {
 			if full {
 				app.toast(fmt.Sprintf("Up to %d steps.", MaxSteps), true)
 				return
