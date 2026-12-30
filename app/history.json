@@ -1,5 +1,14 @@
 [
  {
+  "version": "2.5.3",
+  "date": "2026-12-30",
+  "notes": [
+   "Voltage Screen (beta): change profiles on the screen. Swipe past the last page to see all your profiles, then tap one",
+   "Voltage Screen (beta): the app now finds the screen by itself on a new PC. Pair it or plug it in, and it turns on. Before, you had to switch it on in Settings first, and the screen kept saying \"Open Voltage Deck\"",
+   "The app no longer keeps searching for a screen. It looks when it starts and when Windows says something was plugged in or paired"
+  ]
+ },
+ {
   "version": "2.5.2",
   "date": "2026-12-28",
   "notes": [

@@ -154,7 +154,8 @@ func openSettings(tab string) {
 
 func applySettings(ws Settings) {
 	old := app.cfg.Settings
-	ws.TwitchAuth = old.TwitchAuth // the sign-in is saved by itself, never from the settings copy
+	ws.Screen = ws.Screen || old.Screen && !ws.ScreenOff // found while this window was open
+	ws.TwitchAuth = old.TwitchAuth                       // the sign-in is saved by itself, never from the settings copy
 	ws.DeckName = strings.TrimSpace(ws.DeckName)
 	app.cfg.Settings = ws
 	app.cfg.Normalize()
@@ -710,6 +711,7 @@ func openWelcome() {
 		if strings.TrimSpace(name) != "" {
 			ws.DeckName = strings.TrimSpace(name)
 		}
+		ws.Screen = app.cfg.Settings.Screen // it may have been found while this window was open
 		app.cfg.Settings = ws
 		app.cfg.Normalize()
 		app.save()

@@ -9,6 +9,7 @@ import (
 	"hash/crc32"
 	"io"
 	"math"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -22,6 +23,7 @@ const (
 	vsLen      = 63
 	vsLabelLen = 16
 	vsNameLen  = 32
+	vsPages    = 16 // pages the screen has room for
 
 	vsPage     = 0x10
 	vsLabels   = 0x11
@@ -201,6 +203,33 @@ func MakeScreenView(p *Profile, page int, s *Settings, colors ScreenColors, live
 		v.Pages = append(v.Pages, sp)
 	}
 	return v
+}
+
+// AddProfiles puts one or more pages after the profile's own ones, with a key for every profile. show is which of them
+// is open (1 = the first, 0 = none). The deck doesn't know about these pages.
+func (v *ScreenView) AddProfiles(ps []*Profile, active, show int) {
+	if len(ps) < 2 {
+		return
+	}
+	own := len(v.Pages)
+	for at := 0; at < len(ps) && len(v.Pages) < vsPages; at += NumKeys {
+		sp := screenPage{Name: "Profiles"}
+		for i := range sp.Keys {
+			sp.Keys[i].RGB = v.Colors.Main
+			if at+i < len(ps) {
+				if sp.Keys[i].Label = cutText(ps[at+i].Name, vsLabelLen); strings.TrimSpace(sp.Keys[i].Label) == "" {
+					sp.Keys[i].Label = fmt.Sprintf("Profile %d", at+i+1)
+				}
+			}
+		}
+		v.Pages = append(v.Pages, sp)
+	}
+	if show > 0 && own+show <= len(v.Pages) {
+		v.Page, v.Lit = own+show-1, 0
+		if i := active - (show-1)*NumKeys; i >= 0 && i < NumKeys {
+			v.Lit = 1 << i
+		}
+	}
 }
 
 func vsMsg(b ...byte) []byte {

@@ -374,6 +374,7 @@ func runApp() {
 	}
 	startLink()
 	screenApply(app.cfg.Settings.Screen)
+	screenLook()
 	startTwitch()
 	app.refreshBoard()
 	if f := argValue("--import"); f != "" && strings.EqualFold(filepath.Ext(f), ShareExt) {
@@ -488,6 +489,7 @@ func (a *App) pressKeyGesture(i int, g Gesture) {
 // ---------- pages & profiles ----------
 
 func (a *App) gotoPage(to string) {
+	screenProfiles.Store(0)
 	n := len(a.prof().Pages)
 	switch to {
 	case "next":
@@ -520,6 +522,7 @@ func (a *App) gotoProfile(i int, manual bool) {
 	}
 	a.cfg.ActiveProfile = i
 	a.page = 0
+	screenProfiles.Store(0)
 	call(pSendMessageW, a.profileCombo, CB_SETCURSEL, uintptr(i), 0)
 	a.rebuildEditor()
 	a.save()
@@ -637,6 +640,14 @@ func mainProc(hwnd uintptr, msg uint32, wp, lp uintptr) uintptr {
 			applySettingsTheme(&app.cfg.Settings)
 		}
 		return 0
+	case 0x0219: // WM_DEVICECHANGE: something was plugged in, paired or removed
+		if wp == 0x0007 || wp == 0x8000 {
+			screenLook()
+		}
+	case 0x0218: // WM_POWERBROADCAST: the PC woke up
+		if wp == 0x0012 {
+			screenLook()
+		}
 	case WM_SETCURSOR:
 		if loword(lp) == 1 && overClickable() {
 			call(pSetCursor, call(pLoadCursorW, 0, IDC_HAND))

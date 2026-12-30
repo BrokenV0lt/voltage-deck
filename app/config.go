@@ -17,7 +17,7 @@ import (
 const AppName = "Voltage Deck"
 
 // AppVersion is bumped for every release; the update checker compares against it.
-var AppVersion = "2.5.2"
+var AppVersion = "2.5.3"
 
 // UpdateURL points at the release channel (a GitHub "releases/latest" API URL or a small JSON file:
 // {"version":"1.2.0","url":"https://.../Voltage Deck.exe","notes":"...","sha256":"..."}).
@@ -120,7 +120,8 @@ type Settings struct {
 	SkippedVersion string `json:"skippedVersion,omitempty"`
 	// NoAutoBackup turns off the daily automatic backup (on unless turned off).
 	NoAutoBackup bool   `json:"noAutoBackup,omitempty"`
-	Screen       bool   `json:"screen,omitempty"` // the wireless Voltage Screen (beta), off unless turned on
+	Screen       bool   `json:"screen,omitempty"`    // the wireless Voltage Screen (beta); turned on when one is found
+	ScreenOff    bool   `json:"screenOff,omitempty"` // the user turned it off: don't turn it on by itself
 	ScreenBright int    `json:"screenBright,omitempty"`
 	ScreenFlip   bool   `json:"screenFlip,omitempty"`
 	ScreenAnyPC  bool   `json:"screenAnyPC,omitempty"`  // off: the screen goes back to the last PC by itself

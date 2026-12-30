@@ -1271,3 +1271,47 @@ func TestScreenHistory(t *testing.T) {
 		}
 	}
 }
+
+func TestScreenProfiles(t *testing.T) {
+	c := DefaultConfig()
+	st := &c.Settings
+	view := func(show int) ScreenView {
+		v := MakeScreenView(c.Profiles[0], 0, st, ScreenColors{}, [NumKeys]KeyLive{}, true, "PC")
+		v.AddProfiles(c.Profiles, 1, show)
+		return v
+	}
+	c.Profiles = c.Profiles[:1]
+	own := len(c.Profiles[0].Pages)
+	if len(view(1).Pages) != own || view(1).Page != 0 {
+		t.Fatal("one profile needs no list")
+	}
+	for i := 1; i < 14; i++ {
+		p := *c.Profiles[0]
+		p.Name = fmt.Sprintf("Profile number %d", i)
+		c.Profiles = append(c.Profiles, &p)
+	}
+	v := view(0)
+	if len(v.Pages) != own+2 || v.Page != 0 {
+		t.Fatal("pages", len(v.Pages), v.Page)
+	}
+	v = view(1)
+	if v.Page != own || v.Lit != 2 || v.Pages[own].Keys[1].Label != "Profile number 1" || v.Pages[own+1].Keys[1].Label == "" || v.Pages[own+1].Keys[2].Label != "" {
+		t.Fatalf("%+v", v.Pages[own])
+	}
+	if v = view(2); v.Page != own+1 || v.Lit != 0 {
+		t.Fatal("second list", v.Page, v.Lit)
+	}
+	s := screenSent{}
+	for _, m := range s.missing(view(0)) {
+		s.mark(m)
+	}
+	if m := s.missing(view(1)); len(m) != 2 || m[0][0] != vsShow || int(m[0][1]) != own {
+		t.Fatal("opening the list should only need show and lights, got", len(m))
+	}
+	for len(c.Profiles[0].Pages) < vsPages {
+		c.Profiles[0].Pages = append(c.Profiles[0].Pages, c.Profiles[0].Pages[0])
+	}
+	if v = view(1); len(v.Pages) != vsPages || v.Page != 0 {
+		t.Fatal("no room", len(v.Pages), v.Page)
+	}
+}

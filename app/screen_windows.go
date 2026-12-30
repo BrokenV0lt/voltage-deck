@@ -5,8 +5,10 @@ package main
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unsafe"
 )
@@ -18,6 +20,7 @@ var screen struct {
 	stop    chan struct{} // nil = off
 	poke    chan struct{} // something on show may have changed
 	press   chan byte     // a deck key was pressed
+	look    chan struct{} // Windows says a device came or went
 	info    *ScreenInfo   // nil = not connected
 	up      *ScreenUpload // an update on its way (only the connection's goroutine touches what's inside)
 	pct     int
@@ -45,7 +48,7 @@ func screenStatus() string {
 	case screen.info == nil && screen.quiet > 0:
 		return "Plugged in, but it needs the screen software"
 	case screen.info == nil:
-		return "Looking for the screen…"
+		return "No screen connected"
 	}
 	how := "Connected over Bluetooth"
 	if screen.wired {
@@ -112,8 +115,8 @@ func screenApply(on bool) {
 	screen.mu.Lock()
 	defer screen.mu.Unlock()
 	if on && screen.stop == nil {
-		screen.stop, screen.poke, screen.press = make(chan struct{}), make(chan struct{}, 1), make(chan byte, 8)
-		go screenLoop(screen.stop, screen.poke, screen.press)
+		screen.stop, screen.poke, screen.press, screen.look = make(chan struct{}), make(chan struct{}, 1), make(chan byte, 8), make(chan struct{}, 1)
+		go screenLoop(screen.stop, screen.poke, screen.look, screen.press)
 	} else if !on && screen.stop != nil {
 		close(screen.stop)
 		screen.stop, screen.info = nil, nil
@@ -135,7 +138,7 @@ func screenPoke() {
 func screenPress(i int) {
 	screen.mu.Lock()
 	defer screen.mu.Unlock()
-	if screen.stop != nil {
+	if screen.stop != nil && screenProfiles.Load() == 0 {
 		select {
 		case screen.press <- byte(i):
 		default:
@@ -148,6 +151,35 @@ func appScreenColors() ScreenColors {
 	return ScreenThemeColors(wallSettings().Theme, ResolveMode(themeMode, themeMatch, themeMatch && windowsUsesLight()))
 }
 
+// screenProfiles is which of the screen's Profiles pages is open (0 = none, it shows the deck's page).
+var screenProfiles atomic.Int32
+
+// onScreenGoto handles a swipe to a page: one of the profile's own, or the list of profiles after them.
+func (a *App) onScreenGoto(pg int) {
+	if own := len(a.prof().Pages); pg >= own {
+		if len(a.cfg.Profiles) > 1 {
+			screenProfiles.Store(int32(pg - own + 1))
+		}
+		screenPoke()
+		return
+	}
+	a.gotoPage(fmt.Sprint(pg + 1))
+}
+
+// onScreenKey handles a tap on key k of page pg.
+func (a *App) onScreenKey(k, pg int, held bool) {
+	if own := len(a.prof().Pages); pg >= own {
+		screenProfiles.Store(0) // back to the deck's page, also when it's the same profile
+		a.gotoProfile((pg-own)*NumKeys+k, true)
+		screenPoke()
+		return
+	}
+	if pg != a.page || screenProfiles.Load() != 0 { // tapped right after a swipe
+		a.gotoPage(fmt.Sprint(pg + 1))
+	}
+	a.onScreenTap(k, held)
+}
+
 func (a *App) screenView() ScreenView {
 	var live [NumKeys]KeyLive
 	if liveShown == [2]int{a.cfg.ActiveProfile, a.page} {
@@ -155,7 +187,9 @@ func (a *App) screenView() ScreenView {
 	}
 	s := wallSettings() // changes in the Settings window show on the screen right away
 	pc, _ := os.Hostname()
-	return MakeScreenView(a.prof(), a.page, s, ScreenColorsFrom(s, appScreenColors()), live, linkUp() || a.deckState == DeckReady, pc)
+	v := MakeScreenView(a.prof(), a.page, s, ScreenColorsFrom(s, appScreenColors()), live, linkUp() || a.deckState == DeckReady, pc)
+	v.AddProfiles(a.cfg.Profiles, a.cfg.ActiveProfile, int(screenProfiles.Load()))
+	return v
 }
 
 func findScreenPath() string {
@@ -197,22 +231,37 @@ type cableState struct {
 	quiet int                  // how many of them look like boards without the screen's software
 }
 
-func screenLoop(stop, poke chan struct{}, press chan byte) {
+// Looking for a screen opens every HID device, so it's not done all the time: only a few looks when the app starts and
+// when Windows says a device came or went. A device may need a few seconds before it answers.
+const (
+	screenLooks    = 4
+	screenLookGap  = 2 * time.Second
+	screenBackWait = 5 * time.Second // a paired screen that's off or away: Windows doesn't tell when it's back, so ask that one
+)
+
+func screenLoop(stop, poke, look chan struct{}, press chan byte) {
 	cable := &cableState{tries: map[string]int{}, last: map[string]time.Time{}}
+	known := ""         // the paired screen
+	left := screenLooks // looks to go
 	for {
 		if screenInstallWanted() {
 			screenInstall()
 			clear(cable.tries)
 			clear(cable.last)
+			left = screenLooks
 		}
-		l := cable.find()
-		if l == nil {
-			if p := findScreenPath(); p != "" {
-				l = openScreenHID(p)
+		var l *screenLink
+		if left > 0 {
+			left--
+			if l = cable.find(); l == nil {
+				known = findScreenPath()
 			}
 		}
+		if l == nil && known != "" {
+			l = openScreenHID(known)
+		}
 		if l != nil {
-			screenTalk(l, cable, stop, poke, press)
+			talked := screenTalk(l, cable, stop, poke, look, press)
 			l.close()
 			screen.mu.Lock()
 			if screen.stop == stop {
@@ -220,20 +269,109 @@ func screenLoop(stop, poke chan struct{}, press chan byte) {
 				app.later(screenUITick)
 			}
 			screen.mu.Unlock()
-		}
-		select {
-		case <-stop:
-			return
-		case <-poke: // maybe an install; otherwise there's nobody to tell
-			if !screenInstallWanted() {
-				time.Sleep(200 * time.Millisecond)
+			if talked {
+				left = screenLooks // it may be restarting, or moving to the cable
 			}
-		case <-time.After(3 * time.Second): // looking opens every HID device, so not too often
+		}
+		var next <-chan time.Time // nil = wait for Windows
+		switch {
+		case left > 0:
+			next = time.After(screenLookGap)
+		case known != "":
+			next = time.After(screenBackWait)
+		}
+		for wait := true; wait; {
+			select {
+			case <-stop:
+				return
+			case <-poke: // maybe an install; otherwise there's nobody to tell
+				wait = !screenInstallWanted()
+			case <-look:
+				left, wait = screenLooks, false
+				time.Sleep(300 * time.Millisecond) // these come in bunches
+			case <-next:
+				wait = false
+			}
 		}
 	}
 }
 
-// due lists the ports worth asking now: new ones a few times (the screen may still be starting), then rarely.
+// screenLook looks for a screen: at the start, and when Windows says a device came or went.
+func screenLook() {
+	screen.mu.Lock()
+	on, look := screen.stop != nil, screen.look
+	screen.mu.Unlock()
+	if on {
+		select {
+		case look <- struct{}{}:
+		default:
+		}
+		return
+	}
+	if s := &app.cfg.Settings; !s.Screen && !s.ScreenOff {
+		select {
+		case screenFindAsk <- struct{}{}:
+		default:
+		}
+		screenFindOnce.Do(func() { go screenFinder() })
+	}
+}
+
+var (
+	screenFindAsk  = make(chan struct{}, 1)
+	screenFindOnce sync.Once
+)
+
+// screenFinder turns the screen on the first time one shows up on this PC. It sleeps until screenLook wakes it.
+func screenFinder() {
+	asked := map[string]int{} // boards on a cable, so another kind of ESP32 board isn't bothered again and again
+	for range screenFindAsk {
+		for i := 0; i < screenLooks; i++ {
+			if i > 0 {
+				time.Sleep(screenLookGap)
+			}
+			wanted := false
+			app.uiDo(func() { wanted = !app.cfg.Settings.Screen && !app.cfg.Settings.ScreenOff })
+			if !wanted {
+				break
+			}
+			if findScreenPath() == "" && !screenOnCable(asked) {
+				continue
+			}
+			app.uiDo(func() {
+				if s := &app.cfg.Settings; !s.Screen && !s.ScreenOff {
+					s.Screen = true
+					app.save() // starts the connection too
+					app.toast("Found your Voltage Screen and turned it on.", false)
+				}
+			})
+			break
+		}
+	}
+}
+
+// screenOnCable asks each newly plugged-in board of the right kind whether it's a Voltage Screen, a few times at most.
+func screenOnCable(asked map[string]int) bool {
+	ports := screenPorts()
+	for p := range asked {
+		if !slices.Contains(ports, p) {
+			delete(asked, p)
+		}
+	}
+	for _, p := range ports {
+		if asked[p] >= 3 {
+			continue
+		}
+		asked[p]++
+		if l := openScreenCable(p); l != nil {
+			l.close()
+			return true
+		}
+	}
+	return false
+}
+
+// due lists the ports worth asking now. onlyNew leaves out the ones that never answer.
 func (c *cableState) due(onlyNew bool) []string {
 	ports := screenPorts()
 	quiet := 0
@@ -261,11 +399,7 @@ func (c *cableState) due(onlyNew bool) []string {
 	}
 	var out []string
 	for _, p := range ports {
-		wait := 2 * time.Second
-		if c.tries[p] >= 3 {
-			wait = time.Minute
-		}
-		if time.Since(c.last[p]) >= wait && !(onlyNew && c.tries[p] >= 3) {
+		if time.Since(c.last[p]) >= time.Second && !(onlyNew && c.tries[p] >= 3) {
 			out = append(out, p)
 		}
 	}
@@ -452,14 +586,16 @@ func screenStartInstall() {
 }
 
 // screenTalk runs one connection until the screen goes away or the feature is turned off.
-func screenTalk(l *screenLink, cable *cableState, stop, poke chan struct{}, press chan byte) {
+// It returns whether the screen answered.
+func screenTalk(l *screenLink, cable *cableState, stop, poke, look chan struct{}, press chan byte) (talked bool) {
 	send, in, gone := l.send, l.in, l.gone
 	heard := time.Now()
 	sent := screenSent{}
 	var todo [][]byte
+	plugged := 0   // looks for a new cable to go
 	known := false // it answered, so we know which software it has
 	old := false
-	look := func() { // work out what the screen is missing
+	check := func() { // work out what the screen is missing
 		if !known || old {
 			return
 		}
@@ -576,7 +712,11 @@ func screenTalk(l *screenLink, cable *cableState, stop, poke chan struct{}, pres
 			if screenInstallWanted() {
 				return
 			}
-			look()
+			check()
+		case <-look:
+			if !l.wired {
+				plugged = 2
+			}
 		case <-second.C:
 			if u != nil {
 				screen.mu.Lock()
@@ -587,15 +727,18 @@ func screenTalk(l *screenLink, cable *cableState, stop, poke chan struct{}, pres
 					progress(u)
 				}
 			} else {
-				look()
+				check()
 			}
 		case <-ping.C:
 			if u == nil {
 				if l.wired && time.Since(heard) > 12*time.Second {
 					return // the port is there but the screen isn't talking: it restarted, or it's off
 				}
-				if !l.wired && len(cable.due(true)) > 0 {
-					return // something was plugged in: the cable goes first
+				if plugged > 0 {
+					plugged--
+					if len(cable.due(true)) > 0 {
+						return // something was plugged in: the cable goes first
+					}
 				}
 				ok = send(vsMsg(vsPing))
 			}
@@ -607,16 +750,11 @@ func screenTalk(l *screenLink, cable *cableState, stop, poke chan struct{}, pres
 			switch m[0] {
 			case vsTap:
 				if k, pg, held := int(m[1]), int(m[2]), m[3] == 1; k < NumKeys && !old {
-					app.later(func() {
-						if pg != app.page && pg < len(app.prof().Pages) { // tapped right after a swipe
-							app.gotoPage(fmt.Sprint(pg + 1))
-						}
-						app.onScreenTap(k, held)
-					})
+					app.later(func() { app.onScreenKey(k, pg, held) })
 				}
 			case vsGoto:
 				if !old {
-					app.later(func() { app.gotoPage(fmt.Sprint(int(m[1]) + 1)) })
+					app.later(func() { app.onScreenGoto(int(m[1])) })
 				}
 			case vsUpdAck:
 				if u != nil {
@@ -637,10 +775,10 @@ func screenTalk(l *screenLink, cable *cableState, stop, poke chan struct{}, pres
 				if first {
 					app.later(screenUITick)
 				}
-				known, old = true, i.TooOld()
+				known, talked, old = true, true, i.TooOld()
 				if !i.HasPage && len(todo) == 0 { // it's new here, or it restarted
 					clear(sent)
-					look()
+					check()
 				}
 			}
 		}
@@ -653,9 +791,9 @@ func screenTalk(l *screenLink, cable *cableState, stop, poke chan struct{}, pres
 // ---------- Settings → Deck → Screen (beta) and Screen colors ----------
 
 func settingsScreen(ed *Editor, ws *Settings, rebuild func()) {
-	ed.toggleAt("Use a Voltage Screen", ed.x, ed.y, 300, ws.Screen, func(on bool) { ws.Screen = on; rebuild() })
+	ed.toggleAt("Use a Voltage Screen", ed.x, ed.y, 300, ws.Screen, func(on bool) { ws.Screen, ws.ScreenOff = on, !on; rebuild() })
 	ed.y += 40
-	ed.note("A small touch screen that shows what each key does, over Bluetooth or a USB cable. Tap to press a key, swipe to change pages. It runs on a Waveshare ESP32-S3-Touch-LCD-1.69.", 2)
+	ed.note("A small touch screen that shows what each key does, over Bluetooth or a USB cable. Tap to press a key, swipe to change pages. After the last page you can pick another profile. It turns on by itself when it's found. Made for the Waveshare ESP32-S3-Touch-LCD-1.69.", 3)
 	if !ws.Screen {
 		return
 	}
@@ -687,7 +825,8 @@ func settingsScreen(ed *Editor, ws *Settings, rebuild func()) {
 	case "busy":
 		ed.noteAt("The screen restarts by itself when it's done.", ed.x, ed.y+2, ed.w)
 	default:
-		ed.noteAt("Plug it in with a USB data cable, or pair it: Windows Settings → Bluetooth → Add device.", ed.x, ed.y+2, ed.w)
+		ed.noteAt("Plug it in with a USB data cable, or pair it: Windows Settings → Bluetooth → Add device.", ed.x+130, ed.y+2, ed.w-130)
+		ed.buttonAt("Look again", ed.x, ed.y, 116, 32, "normal", screenLook)
 	}
 	ed.y += 48
 	ed.caption("Brightness")
