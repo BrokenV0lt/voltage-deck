@@ -545,7 +545,7 @@ func (a *App) rebuildEditor() {
 	ed.caption("When pressed")
 	ids, names := []string{}, []string{}
 	for _, t := range ActionTypes {
-		if t.ID == "delay" || (t.ID == "kbd" && k.Action.Type != "kbd") { // remaps are made in the Remap tab
+		if t.ID == "delay" || (t.ID == "jarvis" && k.Action.Type != "jarvis" && jarvisExe() == "") || (t.ID == "kbd" && k.Action.Type != "kbd") { // remaps are made in the Remap tab
 			continue
 		}
 		if strings.HasPrefix(t.ID, "obs_") && !a.cfg.Settings.OBSEnabled && t.ID != k.Action.Type {
@@ -866,6 +866,31 @@ func actionFields(ed *Editor, a *Action, changed func(), rebuild func(), topLeve
 
 	case "sound_stop":
 		ed.note("Stops every sound the deck is playing.", 1)
+
+	case "jarvis":
+		ed.caption("What he should do")
+		names, sel := []string{}, 0
+		for i, m := range JarvisModes {
+			names = append(names, m.Name)
+			if m.ID == a.Mode {
+				sel = i
+			}
+		}
+		ed.combo(names, sel, false, func(i int, _ string) {
+			if i >= 0 && JarvisModes[i].ID != a.Mode {
+				a.Mode = JarvisModes[i].ID
+				changed()
+				rebuild()
+			}
+		})
+		if a.Mode == "ask" {
+			ed.caption("What to say to him")
+			ed.edit(a.Text, false, 30, 0, func(s string) { a.Text = truncRunes(s, jarvisAskMax); changed() })
+		}
+		ed.note(JarvisModes[sel].Note, 2)
+		if jarvisExe() == "" {
+			ed.note("Jarvis isn't installed on this PC, so this key won't do anything.", 2)
+		}
 
 	case "obs_scene":
 		ed.caption("Scene")

@@ -17,7 +17,7 @@ import (
 const AppName = "Voltage Deck"
 
 // AppVersion is bumped for every release; the update checker compares against it.
-var AppVersion = "2.5.3"
+var AppVersion = "2.6.0"
 
 // UpdateURL points at the release channel (a GitHub "releases/latest" API URL or a small JSON file:
 // {"version":"1.2.0","url":"https://.../Voltage Deck.exe","notes":"...","sha256":"..."}).
@@ -381,6 +381,7 @@ var ActionTypes = []struct{ ID, Name string }{
 	{"twitch_ad", "Twitch: run an ad (beta)"},
 	{"twitch_chat", "Twitch: send a chat message (beta)"},
 	{"sound_stop", "Stop all sounds"},
+	{"jarvis", "Jarvis"},
 	{"multi", "Multi-action (several steps)"},
 	{"toggle", "Toggle (alternate two actions)"},
 	{"page", "Switch page"},
@@ -508,6 +509,8 @@ func Summary(a *Action) string {
 		return "♪ " + short(base(a.Path), 18)
 	case "sound_stop":
 		return "stop all sounds"
+	case "jarvis":
+		return jarvisSummary(a)
 	case "midi":
 		return midiSummary(a)
 	case "obs_scene":
@@ -595,6 +598,8 @@ func NewAction(t string) *Action {
 		a.Ms = 200
 	case "twitch_ad":
 		a.Secs = 60
+	case "jarvis":
+		a.Mode = "talk"
 	}
 	return a
 }
@@ -880,6 +885,8 @@ func riskyKeys(ps []*Profile) int {
 		switch a.Type {
 		case "launch", "website", "sound", "twitch_chat", "twitch_ad":
 			return true
+		case "jarvis":
+			return a.Mode == "ask"
 		}
 		for _, s := range a.Steps {
 			if risky(s) {

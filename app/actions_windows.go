@@ -309,6 +309,8 @@ func run(a *Action, where string, depth int) error {
 		return runSound(a, where)
 	case "sound_stop":
 		stopEverySound()
+	case "jarvis":
+		return runJarvis(a)
 	case "obs_scene", "obs_mute", "obs_stream", "obs_record", "obs_replay", "obs_source":
 		if !app.cfg.Settings.OBSEnabled {
 			return fmt.Errorf("OBS control is off - turn it on in Settings")

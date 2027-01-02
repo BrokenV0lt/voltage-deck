@@ -169,11 +169,14 @@ func sendImportToRunning(w uintptr, path string) {
 // onCopyData receives a path from sendImportToRunning.
 func onCopyData(lp uintptr) uintptr {
 	cd := (*copyDataStruct)(unsafe.Pointer(lp))
-	if cd == nil || cd.Data != copyDataImport || cd.Len < 2 || cd.Len > 4096 || cd.Ptr == 0 {
+	if cd == nil || cd.Data != copyDataImport && cd.Data != copyDataRunKey || cd.Len < 2 || cd.Len > 4096 || cd.Ptr == 0 {
 		return 0
 	}
 	u := unsafe.Slice((*uint16)(unsafe.Pointer(cd.Ptr)), cd.Len/2)
 	path := syscall.UTF16ToString(u)
+	if cd.Data == copyDataRunKey {
+		return onRunKey(path)
+	}
 	if !strings.EqualFold(filepath.Ext(path), ShareExt) {
 		return 0
 	}

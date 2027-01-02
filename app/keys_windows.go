@@ -47,6 +47,7 @@ func buildTopControls() {
 			{text: "New MIDI page", off: len(app.prof().Pages) >= 8, sub: []menuItem{
 				{id: 7, text: "Notes: one octave, all 12 keys"}, {id: 8, text: "Drum pads: 11 pads. K12 goes back to page 1"},
 				{id: 9, text: "Buttons to link: 11 switches. K12 goes back to page 1"}}},
+			{id: 10, text: "New Jarvis page", off: len(app.prof().Pages) >= 8, hide: jarvisExe() == ""},
 			{id: 2, text: "Rename page…"}, {},
 			{id: 3, text: "Delete page", off: len(app.prof().Pages) < 2},
 		}) {
@@ -68,6 +69,8 @@ func buildTopControls() {
 			guard(func() { addMidiPage("pads") })()
 		case 9:
 			guard(func() { addMidiPage("buttons") })()
+		case 10:
+			guard(addJarvisPage)()
 		}
 	})
 	app.moreBtn = ed.buttonAt("More", 602, 702, 86, 36, "normal", func() {
@@ -97,12 +100,16 @@ type menuItem struct {
 	text string
 	off  bool // greyed out
 	on   bool // check mark
+	hide bool // not in the menu
 	sub  []menuItem
 }
 
 func buildMenu(items []menuItem) uintptr {
 	m := call(pCreatePopupMenu)
 	for _, it := range items {
+		if it.hide {
+			continue
+		}
 		switch {
 		case it.id == 0 && it.sub == nil:
 			call(pAppendMenuW, m, MF_SEPARATOR, 0, 0)

@@ -90,6 +90,10 @@ func RiskDetails(p *Profile) []string {
 			what = "opens the website " + short(a.URL, 60)
 		case "twitch_chat":
 			what = "posts in your Twitch chat: \"" + short(a.Text, 40) + "\""
+		case "jarvis":
+			if a.Mode == "ask" {
+				what = "tells Jarvis: \"" + short(a.Text, 40) + "\""
+			}
 		case "twitch_ad":
 			what = "runs an ad on your Twitch channel"
 		case "text":

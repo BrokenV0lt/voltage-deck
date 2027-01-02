@@ -4,6 +4,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -130,6 +131,9 @@ func stepPopup(title string, a *Action, onOK func()) *Popup {
 	allowed := []string{"hotkey", "text", "media", "launch", "website", "sound", "sound_stop", "obs_scene", "obs_mute", "obs_stream", "obs_record", "obs_replay", "obs_source", "page", "profile", "delay", "none"}
 	if app.cfg.Settings.TwitchClientID != "" || strings.HasPrefix(a.Type, "twitch_") {
 		allowed = append(allowed[:len(allowed)-2:len(allowed)-2], "twitch_clip", "twitch_marker", "twitch_ad", "twitch_chat", "delay", "none")
+	}
+	if a.Type == "jarvis" || jarvisExe() != "" {
+		allowed = slices.Insert(allowed, indexOf(allowed, "obs_scene"), "jarvis")
 	}
 	var build func(ed *Editor)
 	build = func(ed *Editor) {
@@ -401,4 +405,16 @@ func deletePage() {
 		app.rebuildEditor()
 		updateJumpList()
 	})
+}
+
+func addJarvisPage() {
+	p := app.prof()
+	if len(p.Pages) >= 8 {
+		app.toast("Up to 8 pages per profile.", true)
+		return
+	}
+	p.Pages = append(p.Pages, JarvisPage())
+	app.save()
+	app.gotoPage(strconv.Itoa(len(p.Pages)))
+	app.toast("Jarvis page added.", false)
 }

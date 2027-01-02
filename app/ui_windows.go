@@ -207,7 +207,7 @@ func runApp() {
 		runUninstall()
 		return
 	}
-	if maybeInstall() {
+	if argValue("--run-key") == "" && maybeInstall() { // pressing a key for another app never installs anything
 		return
 	}
 	call(pSetAppUserModelID, wptr(AppUserModelID))
@@ -238,6 +238,8 @@ func runApp() {
 				// launched from the taskbar jump list: pass the command to the running app
 				var n int
 				switch {
+				case argValue("--run-key") != "":
+					os.Exit(sendRunKey(w, argValue("--run-key")))
 				case argValue("--import") != "":
 					call(pSetForegroundWindow, w) // let the running copy take the foreground
 					sendImportToRunning(w, argValue("--import"))
@@ -254,6 +256,9 @@ func runApp() {
 				}
 			}
 			return
+		}
+		if argValue("--run-key") != "" { // only a running Voltage Deck presses keys
+			os.Exit(runKeyNotRunning)
 		}
 		app.mutex = h
 		break

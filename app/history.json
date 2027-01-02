@@ -1,5 +1,15 @@
 [
  {
+  "version": "2.6.0",
+  "date": "2027-01-01",
+  "notes": [
+   "Jarvis: new key action for the Jarvis app. Talk to him, ask about your screen, hear your briefing, turn his microphone on or off, or send him a question or command of your own",
+   "Jarvis: ready-made page under Page ··· → New Jarvis page. Both only show up when Jarvis is installed on the PC",
+   "Jarvis can press your deck keys too. Say \"Hey Jarvis, switch to my starting soon scene\" and he runs the key with that name (needs Jarvis 2.1)",
+   "Built with the earlier build tools again, because Microsoft Defender flagged the 2.5.3 installer on one PC"
+  ]
+ },
+ {
   "version": "2.5.3",
   "date": "2026-12-30",
   "notes": [
